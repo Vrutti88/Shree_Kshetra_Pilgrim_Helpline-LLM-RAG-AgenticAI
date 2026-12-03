@@ -1,0 +1,16 @@
+route_id,origin,destination,distance_km,estimated_time_normal,estimated_time_festival,transport_mode,road_closure_status,festival_advisory
+RT-01,Shree Kshetra Railway Station (Platform 1),Gate 2 Central Drop-off,3.5,15 mins,30 mins,Municipal Shuttle / Auto,Open via Outer Ring Road,Use Outer Ring Road; Main Bazaar Road closed to autos
+RT-02,Central Bus Stand,Gate 2 Central Drop-off,2.2,10 mins,25 mins,Municipal Shuttle / Walk,Partial Diversion,Take shuttle up to Ring Road Junction then 300m walk
+RT-03,Parking Zone A (Two-Wheelers),Gate 1 East Gopuram,0.4,5 mins walk,8 mins walk,Pedestrian Walkway,Pedestrian Only,Shaded walkway with drinking water kiosks
+RT-04,Parking Zone B (Cars/SUVs),Gate 2 Central Drop-off,1.2,7 mins shuttle,12 mins shuttle,Free Electric Shuttle (7-min freq),Shuttle Corridor Open,Private cars prohibited beyond Zone B during festival
+RT-05,Parking Zone C (Buses/Heavy),Gate 2 Central Drop-off,2.8,10 mins shuttle,18 mins shuttle,Free Festival Shuttle (5-min freq),Buses Restricted to Zone C,Follow police signage from NH-48 Milestone Junction
+RT-06,Yatri Niwas (Block A/B),Gate 3 Senior Citizen Ramp,0.35,5 mins walk,7 mins walk,Walk / Free Battery Cart,Pedestrian Priority,10-min electric buggy service for seniors and Divyangjan
+RT-07,Main Bazaar Road,Inner Temple Pradakshina,0.6,8 mins walk,15 mins walk,Pedestrian Only,Closed to All Vehicles (4 AM-12 AM),Heavy footfall; follow one-way barricade lanes
+RT-08,Outer Pradakshina Marg,Gate 1 East Pandal,1.1,12 mins walk,25 mins walk (Closed Day 5 15:30-19:30),Walk / Emergency Corridor,Rolling Closure on Day 5 Rathotsav,Arrive before 14:00 or after 20:00 on Day 5
+RT-09,NH-48 Milestone Junction,Parking Zone B & Zone C,4.2,8 mins drive,20 mins drive,Highway Traffic Diversion,Mandatory Festival Diversion,All inbound private vehicles routed via Outer Ring Road
+RT-10,Gate 4 West Exit,Parking Zone B & C Shuttle Bay,0.3,4 mins walk,7 mins walk,Pedestrian Exit Plaza,Pedestrian Only,Exit-only flow past official Laddu Prasad counters
+RT-11,Parking Zone C Dormitories (Hall A/B),Gate 1 East Holding Pandal,2.6,12 mins shuttle,20 mins shuttle,Free Festival Shuttle + 250m Walk,Shuttle Corridor Open,Direct morning feeder buses start at 3:30 AM during festival
+RT-12,Bhakta Bhavan Suites,Gate 3 South Ramp,0.5,6 mins walk,10 mins walk,Walk / Battery Cart,Pedestrian Priority,Step-free pathway connecting West Plaza to South Ramp
+RT-13,Gate 1 Holding Pandal,Medical Aid & Ambulance Bay,0.15,2 mins walk,3 mins walk,Dedicated Emergency Lane,Always Open (3m Corridor),Strictly reserved for ambulances and stretcher teams
+RT-14,South Riverfront Footbridge,Gate 1 East Approach,0.8,9 mins walk,18 mins walk,Pedestrian Footbridge,One-Way Barricaded on Peak Days,Inbound morning entry only during 7:00 AM-12:00 PM peak
+RT-15,Zone A East Ring Road,Fire & Disaster Response Post,0.1,2 mins,2 mins,Emergency Access Road,Emergency Vehicles Only,Keep clear of unauthorized street parking

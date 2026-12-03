@@ -1,0 +1,15 @@
+session_id,session_name,start_time,end_time,entry_gate,normal_day_status,festival_day_status,notes
+DT-01,Kakad Aarti,05:00,05:30,Gate 1 & Gate 2,Active (30 min),Moved to 04:00-04:15,Demo data - morning awakening ritual
+DT-02,Pratah Maha Abhishek,05:30,06:15,Gate 2 (Seva Pass),Active (Pre-booked),Moved to 04:15-04:45,Limited Seva pass holders only
+DT-03,Morning General Darshan,05:30,12:30,Gate 1 (East Gopuram),Active (Wait 25-40 min),Continuous from 04:45,Peak morning rush between 08:00-12:00
+DT-04,Senior Citizen & Divyang Slot,06:00,20:00,Gate 3 (South Ramp),Priority Entry,Priority Entry with 1 Attendant,Wheelchairs and battery carts at Gate 3 desk
+DT-05,Madhyanha Naivedya & Cleaning,12:30,15:30,Sanctum Closed,Closed (3 hrs),Cancelled - Continuous Darshan,During festivals 15-min Aarti at 12:00 PM only
+DT-06,Afternoon & Evening Darshan,15:30,19:30,Gate 1 (East Gopuram),Active (Wait 20-35 min),Continuous Darshan,High festival crowd between 17:00-19:30
+DT-07,Day 5 Rathotsav Special Darshan,15:30,19:30,Gate 1 & Outer Marg,Not Applicable,Active with Outer Marg Rolling Closure,Special Day 5 festival procession schedule
+DT-08,Evening Maha Aarti,19:30,20:00,Gate 1 & Gate 2,Active (30 min),Shortened to 19:30-19:45,Main evening prayer
+DT-09,Night General Darshan,20:00,21:30,Gate 1 (East Gopuram),Active (Wait 15-25 min),Extended until 23:30,Lowest waiting times after 21:30 during festivals
+DT-10,Late-Night Festival Queue Slot,21:30,23:30,Gate 1 (East Pandal),Closed,Active (45-60 min wait),Recommended off-peak festival window
+DT-11,Shej Aarti & Closure,21:30,22:00,Sanctum Closing,Closes at 22:00,Shortened to 23:30-23:45,Daily closing ritual (Demo data)
+DT-12,Sanctum Sanitization Window,22:00,05:00,Campus Closed,Closed Overnight,Shortened 23:45-04:00,Overnight cleaning and security sweep
+DT-13,Annakshetra Midday Meal Service,11:30,14:30,North Annadan Hall,Active (3 hrs),Extended 11:00-16:00,Free Satvik community meals
+DT-14,Annakshetra Evening Meal Service,19:00,21:30,North Annadan Hall,Active (2.5 hrs),Extended 16:00-22:00,Continuous meal service on Day 7 Maha Annadan

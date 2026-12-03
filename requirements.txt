@@ -1,0 +1,28 @@
+# Core Data & Numerical Computing
+numpy>=1.26.0
+pandas>=2.2.0
+matplotlib>=3.8.0
+scikit-learn>=1.4.0
+
+# Jupyter Notebook Environment
+jupyter>=1.0.0
+ipykernel>=6.29.0
+nbformat>=5.10.0
+nbconvert>=7.16.0
+
+# RAG, Vector Store & Optional LLM Integrations
+chromadb>=0.5.0
+langchain-text-splitters>=0.2.0
+google-genai>=1.0.0
+
+# Web Webhook Service & Testing
+fastapi>=0.115.0
+uvicorn>=0.30.0
+httpx>=0.27.0
+
+# Caching, Environment & Reporting Utilities
+redis>=5.0.0
+python-dotenv>=1.0.0
+PyYAML>=6.0.1
+tabulate>=0.9.0
+pillow>=10.0.0

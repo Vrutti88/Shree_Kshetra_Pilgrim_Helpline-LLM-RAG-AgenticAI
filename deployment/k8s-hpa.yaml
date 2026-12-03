@@ -1,0 +1,44 @@
+# Kubernetes HorizontalPodAutoscaler (HPA) for Shree Kshetra Pilgrim Helpline
+# Scales between 1 (normal) and 15 (burst) pods based on CPU and concurrent queue metrics.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: pilgrim-helpline-hpa
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: pilgrim-helpline-agent
+  # Note: Before festival days, raise minReplicas to 9 (pre-warming) to eliminate
+  # 45-second cold-start queue buildup during sudden pilgrim surges.
+  minReplicas: 1
+  maxReplicas: 15
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          # ~67% utilization maintains ~50% headroom above baseline capacity
+          averageUtilization: 67
+    - type: Pods
+      pods:
+        metric:
+          name: active_concurrent_turns
+        target:
+          type: AverageValue
+          # 40 max concurrent turns/container with 50% headroom -> ~27 active turns target
+          averageValue: "27"
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 0
+      policies:
+        - type: Pods
+          value: 4
+          periodSeconds: 15
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies:
+        - type: Pods
+          value: 1
+          periodSeconds: 60

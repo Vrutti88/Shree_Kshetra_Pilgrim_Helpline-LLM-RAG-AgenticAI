@@ -1,0 +1,50 @@
+# Local demonstration stack for Shree Kshetra Pilgrim Helpline
+# Note: Provided as a reference configuration; notebooks run standalone without Docker.
+
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: shree-kshetra-redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    container_name: shree-kshetra-rabbitmq
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  pilgrim-agent:
+    build:
+      context: ..
+      dockerfile: deployment/Dockerfile
+    ports:
+      - "8000:8000"
+    environment:
+      # External persistent Redis store required for multi-container stateless scaling
+      - REDIS_URL=redis://redis:6379/0
+      - REQUIRE_EXTERNAL_REDIS=true
+      - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
+      - LLM_API_RATE_LIMIT_RPM=9000
+      - MAX_CONCURRENT_TURNS_PER_CONTAINER=40
+    env_file:
+      - ../.env
+    depends_on:
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    deploy:
+      # Festival baseline pre-warmed replica count = 9 (Normal day = 1)
+      replicas: 1

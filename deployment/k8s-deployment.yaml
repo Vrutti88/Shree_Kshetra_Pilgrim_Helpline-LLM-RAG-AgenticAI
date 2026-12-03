@@ -1,0 +1,70 @@
+# Kubernetes Deployment for Shree Kshetra Pilgrim Helpline Agent Service
+# Reference manifest aligned with capacity analysis (1 normal pod, 9 festival pre-warmed pods).
+# Note: Multi-pod deployments require an external Redis service (never local pod memory)
+# for persistent conversation state and shared Top-20 FAQ caching.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pilgrim-helpline-agent
+  labels:
+    app: pilgrim-helpline-agent
+    tier: ai-worker
+spec:
+  # Set replicas to 9 via pre-festival CronJob/GitOps update before Maha Utsav begins
+  replicas: 1
+  selector:
+    matchLabels:
+      app: pilgrim-helpline-agent
+  template:
+    metadata:
+      labels:
+        app: pilgrim-helpline-agent
+    spec:
+      containers:
+        - name: pilgrim-agent
+          image: shree-kshetra/pilgrim-agent:1.0.0
+          ports:
+            - name: http
+              containerPort: 8000
+          env:
+            - name: MAX_CONCURRENT_TURNS_PER_CONTAINER
+              value: "40"
+            - name: LLM_API_RATE_LIMIT_RPM
+              value: "9000"
+            # External persistent Redis service for stateless horizontal scaling
+            - name: REDIS_URL
+              value: "redis://shree-kshetra-redis:6379/0"
+            - name: REQUIRE_EXTERNAL_REDIS
+              value: "true"
+            - name: GEMINI_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: pilgrim-llm-secrets
+                  key: gemini-api-key
+                  optional: true
+          resources:
+            requests:
+              cpu: "500m"
+              memory: "512Mi"
+            limits:
+              cpu: "1000m"
+              memory: "1Gi"
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 15
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8000
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          # Accounts for up to 45s cold-start initialization (KB/index warm-up)
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            failureThreshold: 6
+            periodSeconds: 10

@@ -1,0 +1,127 @@
+================================================================================
+SHREE KSHETRA TEMPLE - PILGRIM KNOWLEDGE BASE (FICTIONAL DEMONSTRATION DATA)
+================================================================================
+IMPORTANT DISCLAIMER:
+All temple names, timings, gate numbers, routes, accommodation names, policies,
+and helpline numbers in this file are FICTIONAL DEMONSTRATION DATA created
+exclusively for the academic project "Shree Kshetra Pilgrim Helpline".
+They do not represent any real temple or official emergency service.
+================================================================================
+
+1. TEMPLE OVERVIEW & OPENING HOURS
+Shree Kshetra Temple is a major pilgrimage center modeled in this project to
+study high-scale AI helpline operations. On normal days, the helpline handles
+approximately 30,000 pilgrim conversations per day. During the 7-day annual
+Shree Kshetra Maha Utsav festival, traffic surges 20x to 600,000 conversations
+per day.
+
+Normal Day Temple Hours [DEMO DATA]:
+- Temple Campus Gates Open: 5:00 AM
+- Kakad Aarti (Morning): 5:00 AM - 5:30 AM
+- Pratah Maha Abhishek (Seva Pass): 5:30 AM - 6:15 AM
+- Morning General Darshan: 5:30 AM - 12:30 PM
+- Madhyanha Naivedya & Cleaning Break: 12:30 PM - 3:30 PM (Sanctum closed; outer courtyard open)
+- Afternoon & Evening Darshan: 3:30 PM - 7:30 PM
+- Evening Maha Aarti: 7:30 PM - 8:00 PM
+- Night Darshan: 8:00 PM - 9:30 PM
+- Shej Aarti & Temple Closure: 9:30 PM - 10:00 PM
+
+Festival Day Temple Hours (Maha Utsav 7 Days) [DEMO DATA]:
+- Continuous Darshan Operations: 4:00 AM - 11:30 PM (No afternoon closure)
+- Shortened Aarti Slots: 4:00 AM - 4:15 AM, 12:00 PM - 12:15 PM, 7:30 PM - 7:45 PM
+- Sanctum closes at 11:45 PM for daily sanitization and preparation.
+
+2. MAHA UTSAV 7-DAY FESTIVAL CALENDAR [DEMO DATA]
+- Day 1 (Dhwajarohan): Ceremonial flag hoisting at 6:00 AM; expected load 400,000 convos.
+- Day 2–4 (Maha Abhishek & Cultural Evenings): Bhajan programs at South Courtyard 6:00 PM - 9:00 PM.
+- Day 5 (Rathotsav Procession): Peak day (600,000+ conversations). Chariot procession on
+  Outer Pradakshina Marg from 4:00 PM to 7:00 PM; rolling traffic closures 3:30 PM - 7:30 PM.
+- Day 6 (Ekadashi Jagran): Continuous late-night darshan slot extended till 11:30 PM.
+- Day 7 (Maha Annadan): Concluding day featuring continuous Annakshetra meal service 10:00 AM - 10:30 PM.
+
+3. ENTRY GATES & QUEUE MANAGEMENT [DEMO DATA]
+- Gate 1 (East Gopuram Gate): Primary entry for all general darshan queues.
+  Connected to the East Holding Pandal (capacity: 8,000 pilgrims) with shaded
+  walkways, mist fans, drinking water, Mother & Infant Care room, and LED crowd displays.
+- Gate 2 (Central Reception & Seva Gate): Entry for pre-booked Seva pass
+  holders, Yatri Niwas check-in access, Lost & Found Central Desk, UPI Donation Counter,
+  and shuttle drop-off point.
+- Gate 3 (South Ramp Gate): Dedicated step-free entry for senior citizens
+  (age 65+), pregnant women, and Divyangjan (differently-abled) pilgrims. One
+  attendant is permitted per eligible pilgrim. Free wheelchairs and battery
+  carts are stationed at the Gate 3 Help Desk.
+- Gate 4 (West Exit & Prasad Gate): Exit-only gate leading directly to official
+  Laddu Prasad counters (festival limit: 5 bulk boxes/pilgrim), footwear retrieval,
+  and the West Shuttle Pickup bay.
+
+4. ACCOMMODATION & STAY FACILITIES [DEMO DATA]
+- Shree Kshetra Yatri Niwas (Block A & B, 300m south of Gate 2): Family rooms
+  (2-bed and 4-bed, AC and Non-AC). Standard check-in 12:00 PM, check-out 11:00 AM.
+  Check-in requires original government photo ID for all adult guests. Ground-floor
+  rooms in Block A are prioritized for senior citizens (70+) and wheelchair users.
+- Bhakta Bhavan (500m west of Gate 4): Budget rooms and shared family suites
+  reserved primarily for outstation pilgrims (up to 2 extra floor mats available).
+- Festival Pilgrim Dormitories (Hall A & B near Parking Zone C): Erected during
+  festival week with clean sleeping mats, luggage racks, solar warm water (4 AM - 9 AM),
+  USB mobile charging lockers, and drinking water. Maximum stay during festival peak is 24 hours.
+- Annakshetra (North Annadan Hall): Free pure Satvik meals (no onion/garlic) served
+  daily from 11:30 AM - 2:30 PM and 7:00 PM - 9:30 PM. During Maha Utsav, meal service
+  runs continuously from 11:00 AM to 10:00 PM.
+
+5. PARKING ZONES & SHUTTLE SERVICES [DEMO DATA]
+- Zone A (East Ring Road, 400m from Gate 1): Reserved exclusively for
+  two-wheelers (closes at midnight; no overnight parking). Walkable via shaded path.
+- Zone B (South Bypass Lot, 1.2 km from temple): Designated for private cars,
+  jeeps, and SUVs. Overnight parking allowed with slip. Includes 4 EV AC charging bays.
+  Free electric shuttle buses operate every 7 minutes to Gate 2.
+- Zone C (North Highway Terminal, 2.8 km from temple): Mandatory parking for
+  all tourist buses, tempos, and heavy vehicles during festival week. Free
+  high-frequency shuttle buses run every 5 minutes to Gate 2 Drop-off Point.
+
+6. FESTIVAL ROAD CLOSURES & CROWD ADVISORIES [DEMO DATA]
+- Pedestrian-Only Zones (Festival Days, 4:00 AM - 12:00 AM): Temple Main Bazaar
+  Road and Inner Pradakshina Marg are closed to all private cars, autos, and
+  two-wheelers. A 3-meter emergency ambulance corridor remains open 24/7.
+- Diverted Traffic Route: Vehicles approaching from Highway NH-48 (Demo Route)
+  are diverted at Milestone Junction onto Outer Ring Road toward Zone B/C.
+- South Riverfront Footbridge: Operates one-way inbound toward Gate 1 from 7:00 AM - 12:00 PM on peak days.
+- Crowd Advisory Tiers (Displayed on Campus LED Boards & WhatsApp Helpline):
+  * GREEN (Normal Day / Off-Peak): 25 to 40 minutes wait.
+  * AMBER (Festival Morning/Night Off-Peak 4:00-6:30 AM, 9:30-11:30 PM): 45 to 75 minutes wait.
+  * RED (Festival Peak 8:00 AM-12:00 PM, 5:00-9:00 PM): 2.5 to 4 hours wait.
+
+7. LOST AND FOUND PROCEDURES [DEMO DATA]
+- Physical Lost & Found Help Booths are located at Gate 1 Pandal, Gate 2 Central
+  Reception, and Zone C Shuttle Terminal.
+- Pilgrims can also register a simulated Lost & Found report directly through
+  the WhatsApp Pilgrim Helpline by providing:
+  1) Item or missing person name/description
+  2) Last seen location and approximate time
+  3) Reporter contact name and phone number
+- Unclaimed items are logged with a unique ticket ID and held for 30 days at
+  the Gate 2 Central Lost & Found Office. For missing children or elderly persons,
+  nearest Police Chowki officers and PA booths are alerted immediately with Priority-1 status.
+
+8. EMERGENCY ASSISTANCE & SAFETY [DEMO DATA]
+- Medical Aid Posts & Ambulances: Stationed at Gate 1 Holding Pandal, Gate 3
+  South Ramp, and Yatri Niwas Courtyard, with free ORS/glucose hydration stations.
+- Police Chowki & Crowd Control Room: Located adjacent to Gate 2 Central Desk.
+- Fire & Disaster Response Unit: Positioned near Zone A East Ring Road.
+- Demonstration Helpline Numbers [FICTIONAL - DO NOT DIAL IN REAL LIFE]:
+  * Demo Temple Control Room: 1800-000-9100
+  * Demo Medical / Ambulance Bay: 1800-000-9102
+  * Demo Lost & Found Priority Desk: 1800-000-9108
+  * Standard National Emergency Reference (India): 112
+- In case of sudden crowd surge or heat exhaustion: Stay calm, follow volunteer
+  announcements, move sideways toward marked emergency exits, and request ORS
+  or medical assistance at the nearest marked Red-Cross booth.
+
+9. PROHIBITED ITEMS & PILGRIM GUIDELINES [DEMO DATA]
+- Prohibited inside sanctum: Cameras, tripods, large backpacks, leather belts,
+  sharp metallic objects, lighters, tobacco, outside plastic bags, and pets
+  (except certified guide dogs).
+- Permitted inside queue pandals: Clear reusable water bottles and essential personal
+  prescription medicines.
+- Cloakrooms & Footwear Counters: Available 100m outside Gate 1 and Gate 2 with USB charging lockers.
+- Drinking Water & Sanitation: Filtered RO water kiosks and washrooms are placed
+  every 150m inside holding pandals and at all parking zones.
