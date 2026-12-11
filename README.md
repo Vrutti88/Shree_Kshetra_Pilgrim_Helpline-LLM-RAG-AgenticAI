@@ -1,111 +1,141 @@
 # Shree Kshetra Pilgrim Helpline
-### Deploying an Agent Service for Festival Peaks: Containers, Concurrency, Queues and Autoscaling (CO3)
+### Deploying an AI Agent Service for Festival Peaks: Containers, Concurrency, Queues and Autoscaling
 
-> **Demonstration Data Disclaimer:** All temple details, darshan timings, gates, accommodation facilities, routes, and helpline numbers (`1800-000-9100`, etc.) in this academic project are **fictional demonstration data** and do not represent any real temple or official emergency service.
+> **Academic Demonstration Disclaimer:** All temple names, darshan timings, entry gates, routes, accommodation facilities, and emergency helpline numbers (`1800-000-9100`, etc.) in this project are **fictional demonstration data** created solely for academic evaluation. They do not represent any real temple or official emergency service.
 
 ---
 
 ## 1. Project Overview
-This project addresses **Task 133.1 – Task 133.5 (CO3)** for the **Shree Kshetra Pilgrim Helpline** WhatsApp agent serving four core helpline areas:
-- **Darshan timings**
-- **Accommodation**
-- **Lost-and-found**
-- **Crowd advisories**
+**Shree Kshetra Pilgrim Helpline** is an academic AI systems engineering project demonstrating how to scale a WhatsApp-based LLM + RAG + Agentic AI helpline from normal daily traffic (**30,000 conversations/day**) to extreme festival peaks (**600,000 conversations/day** — a **20× surge**) without crashing or overspending on LLM API calls.
 
-It models scaling from **30,000 conversations/day (Normal)** to **600,000 conversations/day (Festival Peak)** across **six sequential Jupyter Notebooks** backed by modular Python components in `src/`, demonstration datasets in `data/`, architecture/workflow diagrams in `diagrams/`, reports in `reports/`, and automated tests in `tests/`.
+The primary learning and demonstration interface consists of **six sequential Jupyter Notebooks (`.ipynb`)** backed by modular Python code in `src/`, a local demonstration knowledge base in `data/`, visual architecture diagrams in `diagrams/`, and reference FastAPI/Docker/Kubernetes files in `deployment/`.
 
 ---
 
-## 2. Deployment Architecture (Task 133.1)
+## 2. Problem Statement
+Shree Kshetra Pilgrim Helpline assists pilgrims via WhatsApp with darshan timings, temple info, accommodation, lost-and-found assistance, routes & directions, crowd advisories, road closures, and Top-20 FAQs.
 
-```text
-Pilgrim / WhatsApp
-  -> WhatsApp Webhook (FastAPI /webhook)
-  -> Message Queue (asyncio.PriorityQueue with idempotency dedup & emergency priority)
-  -> Stateless Agent Containers (1 normal / 9 festival pre-warmed, 40 turns/container)
-       <-> External Conversation-State Store (Shared SQLite outside container memory; optional Redis)
-       <-> Top-20 FAQ Cache & Local Knowledge Base (ChromaDB + CSV tools)
-  -> LLM Gateway (src/llm_gateway.py: single gateway enforcing 3,000 / 9,000 RPM + 429 guard)
-  -> External LLM API (Gemini, optional via .env) -> Grounded Response
-Autoscaler (src/autoscaler.py): Queue depth & concurrency scaling + pre-warming
-```
-
-### Why Conversation State Is Stored Outside Container Memory
-Containers can restart or scale down at any time, and subsequent turns from the same pilgrim may hit different containers. Keeping history in container-local RAM breaks multi-turn continuity. Our `ConversationStateStore` (`src/agent.py`) persists turns externally in a shared SQLite store (or optional Redis when `REDIS_URL` is configured) so any container handles any turn seamlessly.
+**Key Parameters:**
+- Normal day: `30,000` conversations/day | Festival day: `600,000` conversations/day
+- Peak hour share: `12%` | Turns/conversation: `3` | Turn duration: `4 seconds`
+- LLM requests/turn: `1.8` | LLM cost: `₹0.30/request`
+- Container capacity: `40 concurrent turns` | Cold-start delay: `45 seconds` | Cost: `₹9/hour`
+- LLM API rate limit: `3,000 requests/minute` (upgradable to `9,000 requests/minute` with two weeks' notice)
+- Top-20 FAQ share during festival: `55%` of questions
 
 ---
 
-## 3. Peak-Hour Sizing, Handling Spikes & Costs (Tasks 133.2 – 133.4)
-
-| Metric | Normal Day (`30,000`/day) | Festival Day (`600,000`/day) |
-| :--- | :---: | :---: |
-| Peak-hour conversations (`12%`) | `3,600` | `72,000` |
-| Peak-hour turns (`× 3`) | `10,800` | `216,000` |
-| Turns per second (`÷ 3,600`) | `3` | `60` |
-| Concurrent turns (`× 4 s`) | `12` | `240` |
-| Containers before headroom (`÷ 40`) | `0.3` | `6` |
-| Containers after `+50%` headroom | `0.45` (`1` rounded) | **`9`** (`9` rounded) |
-| **LLM requests / minute** | **`324`** | **`6,480`** |
-
-- **Rate Limit & Pre-Warming:** `6,480` RPM exceeds the `3,000` RPM limit, requiring an upgrade to **`9,000` RPM requested at least two weeks before the festival**. Pre-warming all **9 containers** ahead of festival peak prevents overload during the **45-second cold start**.
-- **FAQ Fallback:** When the `LLMGateway` rate limit is reached (or proactively for `55%` Top-20 FAQs), `FAQCache` answers timings, routes, and closure FAQs with **0 LLM calls**. Non-FAQ queries fall back cleanly without fabricating LLM responses.
-- **Cost Comparison (Full-Day LLM vs. 7-Day Container Runtime):**
-  - Festival-day LLM cost **without caching** (1 day): `600,000 × 3 × 1.8 × ₹0.30` = **`₹9,72,000`**
-  - Festival-day LLM cost **with 55% FAQ caching** (1 day): `1,458,000 × ₹0.30` = **`₹4,37,400`** (**`₹5,34,600`/day saved**)
-  - Festival-week container cost (7 days, 9 containers): `9 × ₹9 × 24 × 7` = **`₹13,608`**
-  - **Key Insight:** One day of LLM inference (`₹4,37,400`) vastly exceeds seven days of container hosting (`₹13,608`).
+## 3. Objectives & Implemented Tasks (133.1 – 133.5)
+- **Task 133.1 (Architecture):** Stateless agent containers decoupled via message queue, external Redis session/cache store, ChromaDB RAG KB, and rate-limited LLM Gateway.
+- **Task 133.2 (Capacity Sizing):** Peak concurrency, container sizing (`1` normal, `9` festival with 50% headroom), and quota bottleneck analysis (`3,000` vs. `9,000` RPM).
+- **Task 133.3 (Spikes & Fallback):** Controlled 55% Top-20 FAQ caching, `asyncio.PriorityQueue`, idempotency deduplication, HTTP `429` exponential backoff, and emergency priority lane.
+- **Task 133.4 (Cost Optimization):** 1-day festival LLM cost (`₹9,72,000` uncached vs. `₹4,37,400` cached; `₹5,34,600/day` saved) vs. 7-day container cost (`₹13,608`).
+- **Task 133.5 (Release Hygiene):** `/health` and `/ready` probes, immutable prompt versioning (`v1`/`v2`/`v3`) + rollback, `95%/5%` canary simulation, secrets hygiene, distributed tracing, and festival change freeze policy.
 
 ---
 
-## 4. Release Hygiene Practices (Task 133.5)
-1. **Health checks** (`GET /health` liveness, `GET /ready` readiness)
-2. **Versioned prompts** (`v1`, `v2`, `v3` immutable `PromptRegistry` + rollback)
-3. **Canary releases** (`95% / 5%` traffic simulation with promote/rollback gate)
-4. **Secrets management** (`.env` excluded via `.gitignore`, `.env.example` placeholders only)
-5. **Tracing** (end-to-end `trace_id` propagation across webhook, queue, agent, and gateway)
-6. **Freeze changes during festival week** (no routine deployments; emergency-only fixes)
+## 4. Technology Stack
+- **Language & Notebooks:** Python 3.12+, Jupyter Notebook
+- **Data & Visualization:** Pandas, NumPy, Matplotlib, Scikit-learn
+- **Web Service:** FastAPI, Uvicorn, Pydantic (simulated WhatsApp webhook + health probes)
+- **RAG & Agentic AI:** ChromaDB, local dense embeddings (TF-IDF + TruncatedSVD), LangChain text-splitting support, optional Google Gemini API (`google-genai`)
+- **Caching & Queuing:** Redis (with local Python dictionary fallback for single-process offline demos), Python `asyncio.PriorityQueue` (modeling RabbitMQ)
+- **Containerization & Orchestration (Reference Configs):** Docker, Docker Compose, Kubernetes Deployment & HPA (`autoscaling/v2`)
 
 ---
 
-## 5. Repository Structure
+## 5. Folder Structure
 
 ```text
 Shree_Kshetra_Pilgrim_Helpline/
-├── notebooks/       # 01_Project_Overview .. 06_Cost_and_Final_Analysis (.ipynb)
-├── data/            # darshan_timings.csv, routes.csv, temple_faqs.csv, temple_information.txt
-├── src/             # llm_gateway.py, agent.py, rag_engine.py, faq_cache.py,
-│                    # queue_manager.py, traffic_simulator.py, autoscaler.py,
-│                    # cost_calculator.py, release_hygiene.py, api.py, static/index.html
-├── diagrams/        # deployment_architecture.png, agent_workflow.png, fallback_workflow.png
-├── deployment/      # Reference Dockerfile, docker-compose.yml, k8s YAML templates
-├── reports/         # project_report.md, results_summary.md
-├── tests/           # test_api_regression.py, test_llm_rag_agent_eval.py
+├── notebooks/
+│   ├── 01_Project_Overview.ipynb
+│   ├── 02_Traffic_and_Capacity_Analysis.ipynb
+│   ├── 03_RAG_and_AI_Agent.ipynb
+│   ├── 04_Queue_Caching_and_Fallback.ipynb
+│   ├── 05_Autoscaling_and_Deployment.ipynb
+│   └── 06_Cost_and_Final_Analysis.ipynb
+├── data/
+│   ├── temple_faqs.csv
+│   ├── temple_information.txt
+│   ├── darshan_timings.csv
+│   └── routes.csv
+├── src/
+│   ├── rag_engine.py
+│   ├── agent.py
+│   ├── api.py
+│   ├── faq_cache.py
+│   ├── queue_manager.py
+│   ├── traffic_simulator.py
+│   ├── autoscaler.py
+│   ├── cost_calculator.py
+│   └── release_hygiene.py
+├── diagrams/
+│   ├── deployment_architecture.png
+│   ├── agent_workflow.png
+│   └── fallback_workflow.png
+├── deployment/
+│   ├── Dockerfile
+│   ├── docker-compose.yml
+│   ├── k8s-deployment.yaml
+│   └── k8s-hpa.yaml
+├── reports/
+│   ├── project_report.md
+│   └── results_summary.md
 ├── requirements.txt
-└── README.md
+├── README.md
+├── .env.example
+└── .gitignore
 ```
 
 ---
 
-## 6. Setup, Running & Verification
+## 6. Installation & Environment Setup
 
 ```bash
 cd Shree_Kshetra_Pilgrim_Helpline
-python3 -m venv venv
-source venv/bin/activate
+python3 -m venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-- **Run Project Tests (Queue, External State, LLMGateway, FAQ Fallback, Capacity & Sizing):**
-  ```bash
-  ./venv/bin/python -m unittest discover -s tests -v
-  ```
-- **Run Optional Live Gemini Test (requires `GEMINI_API_KEY` in `.env`):**
-  ```bash
-  RUN_LIVE_GEMINI_TESTS=1 ./venv/bin/python -m unittest discover -s tests -v
-  ```
-- **Run Notebooks:** `jupyter notebook notebooks/`
-- **Run Local Demo Service:** `./venv/bin/python -m uvicorn src.api:app --host 127.0.0.1 --port 8000`
+### API & Service Configuration (Optional)
+All notebooks run **100% offline with zero paid API keys**. To configure an external LLM key or Redis locally:
+1. Copy `.env.example` to `.env`:
+   ```bash
+   cp .env.example .env
+   ```
+2. Set `GEMINI_API_KEY` and/or `REDIS_URL=redis://localhost:6379/0` (never commit `.env`).
 
-### Honest Verification Status
-- **Verified locally:** Capacity/cost arithmetic, message-queue ingestion (`POST /webhook` via `asyncio.PriorityQueue`), shared cross-container external state (`external_sqlite`), unified `LLMGateway` throttling & Top-20 FAQ fallback, release hygiene practices, and automated tests.
-- **Not verified at runtime:** External Redis servers, Docker image execution (`docker` not installed locally), remote Kubernetes cluster autoscaling (`kubectl` not installed locally), and live Meta WhatsApp Cloud delivery (requires real Meta credentials).
+### Running the Local FastAPI Webhook Service (Optional)
+```bash
+uvicorn src.api:app --host 0.0.0.0 --port 8000
+```
+Endpoints exposed: `GET /health` (liveness), `GET /ready` (readiness), and `POST /webhook` (simulated WhatsApp integration endpoint).
+
+---
+
+## 7. How to Run Each Notebook
+```bash
+jupyter notebook notebooks/
+```
+1. `01_Project_Overview.ipynb` — Problem statement, architecture diagrams, stateless container design, and concepts.
+2. `02_Traffic_and_Capacity_Analysis.ipynb` — Peak load, concurrency, container sizing, API quota bottleneck, and 24-hour curves.
+3. `03_RAG_and_AI_Agent.ipynb` — Document chunking, ChromaDB indexing, semantic retrieval, 5-tool Agent routing, and hallucination checks.
+4. `04_Queue_Caching_and_Fallback.ipynb` — Controlled 55%/45% FAQ cache benchmark, `asyncio.PriorityQueue`, deduplication, HTTP `429` retries, and emergency lane.
+5. `05_Autoscaling_and_Deployment.ipynb` — Reactive vs. pre-warmed autoscaling + Release Hygiene (health checks, prompt versioning, canary rollout, secrets, tracing, festival freeze).
+6. `06_Cost_and_Final_Analysis.ipynb` — Festival LLM vs. container costs (excluding storage/network/monitoring), sensitivity charts, limitations, and conclusions.
+
+---
+
+## 8. Expected Outputs Summary
+- **Normal Day:** `3,600` peak convos | `10,800` turns | `3` TPS | `12` concurrent turns | **`1` container** | **`324` LLM req/min**
+- **Festival Day:** `72,000` peak convos | `216,000` turns | `60` TPS | `240` concurrent turns | **`9` containers (50% headroom)** | **`6,480` LLM req/min** (`3,000` fails; `9,000` upgrade required 2 weeks ahead)
+- **Festival LLM Cost (1 Day):** `₹9,72,000` uncached → **`₹4,37,400`** with 55% FAQ cache (**`₹5,34,600/day` saved**)
+- **Festival Container Cost (7 Days, 9 Pods):** **`₹13,608`** total (excludes storage, network, and monitoring expenses)
+
+---
+
+## 9. Architecture & Project Limitations
+- **Stateless Scaling:** Containers never rely on local RAM for production conversation history; external **Redis** holds session state so any container pod can continue any pilgrim's conversation.
+- **Limitations:** Queueing, rate limiting, canary rollouts, distributed tracing, and autoscaling are local Python simulations; Docker and Kubernetes manifests are locally validated templates and were not deployed to a remote cluster; all temple data is fictional demonstration data.
