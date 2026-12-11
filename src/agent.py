@@ -266,6 +266,9 @@ class PilgrimAgent:
         # Check road/traffic closures before general darshan timings so road-closure queries hit routes
         if any(w in q for w in ["route", "reach", "railway", "bus stand", "shuttle", "road closure", "road", "diversion", "parking", "how to go", "directions"]):
             return "routes_and_parking"
+        # Rules, permissions, or donation questions use RAG KB even if "darshan" appears in passing
+        if any(w in q for w in ["allowed", "permitted", "prohibited", "donation", "bitcoin", "camera", "leather", "dress"]) and not any(w in q for w in ["timing", "timings", "schedule", "aarti", "closure"]):
+            return "general_temple_info"
         if any(w in q for w in ["darshan", "aarti", "kakad", "shej", "abhishek", "timing", "timings", "closure", "open", "close", "schedule"]):
             return "darshan_timings"
         return "general_temple_info"

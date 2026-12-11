@@ -25,10 +25,10 @@
 - **API Dashboard 60-Message Burst Simulation (`src/api.py`):**
   - Deterministic split: **`33` FAQ-eligible (`55.0%`)** and **`27` non-FAQ (`45.0%`, including `4` Priority-1 emergencies bypassing cache)**.
   - Observed cache counters (`9,000 RPM` batch): `56` cache lookup attempts, `33` cache hits (`58.93%` lookup hit rate; `55.0%` of total unique messages), `23` cache misses, and `59.4` LLM requests avoided.
-- **Notebook 04 Asyncio Priority Queue (`125` incoming webhooks → `120` unique, `5` deduplicated, `6` Priority-1 emergencies):**
-  - `3,000 RPM` (No Cache, 3 retries): `58` completed, `62` failed/DLQ, `302` HTTP 429s.
-  - `3,000 RPM` + FAQ Cache (3 retries): `96` completed, `24` failed/DLQ, `118` HTTP 429s, `71` served by FAQ cache.
-  - `9,000 RPM` + FAQ Cache (4 retries): `120` completed, `0` failed/DLQ, `50` HTTP 429s (all absorbed by backoff retries), `71` served by FAQ cache.
+- **Notebook 04 Asyncio Priority Queue (`125` incoming webhooks → `120` unique: `66` FAQ-eligible [`55.0%`] + `54` non-FAQ [`45.0%`], `5` deduplicated, `6` Priority-1 emergencies bypassing cache):**
+  - `3,000 RPM` (No Cache, 3 retries): `57` completed, `63` failed/DLQ, `299` HTTP 429s, `240` retries.
+  - `3,000 RPM` + FAQ Cache (3 retries): `95` completed, `25` failed/DLQ, `125` HTTP 429s, `103` retries, `66` served by FAQ cache.
+  - `9,000 RPM` + FAQ Cache (4 retries): `120` completed, `0` failed/DLQ, `53` HTTP 429s (all absorbed by backoff retries), `56` retries, `66` served by FAQ cache (`114` cache lookups, `66` hits, `48` misses, `57.89%` measured lookup hit rate, `118.8` LLM requests avoided).
 
 ## 4. Autoscaling, Webhook & Release Hygiene (Task 133.5)
 - **Autoscaling (90-min surge with 45s cold start):** Reactive peak queue = `89.2 turns` (`8.93s` wait) vs. Predictive pre-warmed (`9` pods) peak queue = `0.0 turns` (`0.00s` wait).

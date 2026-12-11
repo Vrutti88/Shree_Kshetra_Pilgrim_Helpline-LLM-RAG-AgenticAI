@@ -676,7 +676,7 @@ Ask about darshan timings, temple closures, routes, accommodation, lost-and-foun
           </div>
 
           <div id="ragResultsArea">
-            <p style="font-size:13.5px;color:var(--navy-muted);margin:0;">Run a query above to inspect domain validation, retrieved ChromaDB chunks, similarity scores (`score`, `dense_similarity`, `lexical_similarity`), exact LLM context, and grounded response.</p>
+            <p style="font-size:13.5px;color:var(--navy-muted);margin:0;">Run a query above to inspect domain validation, retrieved ChromaDB chunks, similarity scores (<code>score</code>, <code>dense_similarity</code>, <code>lexical_similarity</code>), exact LLM context, and grounded response.</p>
           </div>
         </div>
 
@@ -710,7 +710,7 @@ Ask about darshan timings, temple closures, routes, accommodation, lost-and-foun
         </div>
 
         <div class="notice">
-          <strong>Telemetry Labeling:</strong> The 60-message burst queue, autoscaler timelines, and canary tables below are <strong>deterministic local Python simulations</strong>. Host CPU/RAM, live `/webhook` PriorityQueue counters, and the Gemini connection probe reflect this local FastAPI process.
+          <strong>Telemetry &amp; Channel Labeling:</strong> The 60-message burst queue, autoscaler timelines, and canary tables below are <strong>deterministic local Python simulations</strong>. Host CPU/RAM, live <code>/webhook</code> PriorityQueue counters, and the Gemini probe reflect this local process. Outbound Meta WhatsApp Cloud API delivery runs only if live credentials are set in <code>.env</code>.
         </div>
 
         <div class="grid-2">
@@ -1177,7 +1177,7 @@ Ask about darshan timings, temple closures, routes, accommodation, lost-and-foun
           <tr><td>Sim Pending Remaining</td><td class="num"><strong>${q9.pending_remaining}</strong></td></tr>
           <tr><td>Sim Processed (9,000 RPM vs. 3,000 RPM)</td><td class="num"><span class="badge badge-green">${q9.completed}</span> vs. ${q3.completed}</td></tr>
           <tr><td>Sim Failed / DLQ (9k RPM vs. 3k RPM)</td><td class="num"><span class="badge ${q9.failed_dlq ? "badge-red" : "badge-green"}">${q9.failed_dlq}</span> vs. ${q3.failed_dlq} DLQ</td></tr>
-          <tr><td>Live <code>/webhook</code> Queue (${escapeHtml(liveWq.queue_backend || "asyncio")})</td><td class="num">Processed: <strong>${liveWq.processed ?? 0}</strong> | Pending: ${liveWq.pending_in_queue ?? 0} | Dedup: ${liveWq.deduplicated ?? 0}</td></tr>
+          <tr><td>Live <code>/webhook</code> Queue (${escapeHtml(liveWq.queue_backend || "asyncio")})</td><td class="num">Processed: <strong>${liveWq.processed ?? 0}</strong> | Pending: ${liveWq.pending_in_queue ?? 0} | Outbound Meta API: <strong>${liveWq.whatsapp_cloud_configured ? "Configured" : "Not Configured (Skipped)"}</strong></td></tr>
         </table>
       `;
 
@@ -1356,7 +1356,7 @@ Ask about darshan timings, temple closures, routes, accommodation, lost-and-foun
         { label: "Peak-Hour Convos (12%)", val: `${f.peak_hour_conversations.toLocaleString("en-IN")} / hr`, sub: `Normal day: ${n.peak_hour_conversations.toLocaleString("en-IN")} / hr` },
         { label: "Concurrency & Pods", val: `${f.containers_with_headroom} Pods`, sub: `240 concurrent / 60 TPS (Normal: 1 pod)` },
         { label: "Festival LLM Demand", val: `${f.llm_requests_per_minute.toLocaleString("en-IN")} RPM`, sub: `Normal: ${n.llm_requests_per_minute} RPM • Limit: 3k → 9k` },
-        { label: "Festival LLM Cost (55% Cache)", val: formatInr(dash.costs.festival_day_cached_llm_inr), sub: `Uncached: ${formatInr(dash.costs.festival_day_uncached_llm_inr)} (Saves ₹5,34,600)` }
+        { label: "Festival LLM Cost (55% Assumed Scenario)", val: formatInr(dash.costs.festival_day_cached_llm_inr), sub: `1-day est. vs Uncached ${formatInr(dash.costs.festival_day_uncached_llm_inr)} (Saves ₹5,34,600/day)` }
       ];
       document.getElementById("capKpis").innerHTML = cards.map(c => `
         <div class="card">
@@ -1375,7 +1375,7 @@ Ask about darshan timings, temple closures, routes, accommodation, lost-and-foun
         <table>
           <tr><td>Festival-Day LLM Cost (No Cache, 1 Day)</td><td class="num"><strong>${formatInr(cost.uncached.total_cost_inr)}</strong></td></tr>
           <tr><td>Uncached Turns / LLM Requests</td><td class="num">${cost.uncached.total_turns.toLocaleString("en-IN")} turns / ${cost.uncached.llm_requests.toLocaleString("en-IN")} req</td></tr>
-          <tr><td>Festival-Day LLM Cost (55% FAQ Cache, 1 Day)</td><td class="num"><strong>${formatInr(cost.cached.total_cost_inr)}</strong> (${cost.cached.llm_requests.toLocaleString("en-IN")} req)</td></tr>
+          <tr><td>Festival-Day LLM Cost (55% Assumed FAQ Reduction, 1 Day)</td><td class="num"><strong>${formatInr(cost.cached.total_cost_inr)}</strong> (${cost.cached.llm_requests.toLocaleString("en-IN")} req)</td></tr>
           <tr><td>Daily LLM Savings</td><td class="num"><span class="badge badge-green">${formatInr(cost.cached.daily_savings_inr)} / day</span></td></tr>
           <tr><td>Festival-Week Container Cost (7 Days, 9 Pods)</td><td class="num"><strong>${formatInr(cost.containers.total_cost_inr)}</strong></td></tr>
         </table>

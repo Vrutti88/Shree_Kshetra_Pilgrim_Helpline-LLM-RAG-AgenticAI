@@ -108,15 +108,15 @@ Applying Little's Law ($\text{Concurrent Turns} = \text{TPS} \times 4\text{ s}$)
 ## 11. Queue, Caching & Fallback Results (Task 133.3 – Notebook 04)
 - **Top-20 vs. Long-Tail Separation:** `temple_faqs.csv` holds `55` total FAQs (`20` with `is_top_20=True` loaded into `FAQCache`, and `35` with `is_top_20=False` indexed into ChromaDB RAG).
 - **Controlled 1,000-Query FAQ Cache Test:** Using `550` Top-20 FAQ queries (`55.0%` intended workload share) and `450` non-Top-20 queries (including all `35` long-tail FAQs + custom queries), `FAQCache` achieved **550 hits (`55.0%` observed hit rate)**, **450 misses**, **0 false positives**, and **0 false negatives**, avoiding **990.0 LLM requests** (`₹297.00` saved in the 1,000-query sample).
-- **Asyncio Priority Queue Simulation (`125` webhooks: `120` unique, `5` deduplicated retries, `6` Priority-1 emergencies):**
+- **Asyncio Priority Queue Simulation (`125` webhooks: `120` unique [`66` FAQ-eligible = `55.0%`, `54` non-FAQ = `45.0%`], `5` deduplicated retries, `6` Priority-1 emergencies bypassing cache):**
 
 | Scenario | Completed | Failed / DLQ | HTTP 429 Events | Retries | Served by FAQ Cache |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| A: `3,000 RPM` (No Cache, `max_retries=3`) | 58 | 62 | 302 | 244 | 0 |
-| B: `3,000 RPM` + FAQ Cache (`max_retries=3`) | 96 | 24 | 118 | 95 | 71 |
-| C: `9,000 RPM` + FAQ Cache (`max_retries=4`) | 120 | 0 | 50 | 51 | 71 |
+| A: `3,000 RPM` (No Cache, `max_retries=3`) | 57 | 63 | 299 | 240 | 0 |
+| B: `3,000 RPM` + FAQ Cache (`max_retries=3`) | 95 | 25 | 125 | 103 | 66 |
+| C: `9,000 RPM` + FAQ Cache (`max_retries=4`) | 120 | 0 | 53 | 56 | 66 |
 
-All `6` `EMERGENCY (P1)` messages were dequeued ahead of `NORMAL (P2)` messages (`dequeue_seq` 1–6), and every message was finalized once (`pending_remaining=0`, `processing_remaining=0`).
+Measured Scenario C cache lookup stats (separate from the `55.0%` eligibility designation): `114` lookups, `66` hits, `48` misses (`57.89%` measured lookup hit rate), avoiding `118.8` LLM requests. All `6` `EMERGENCY (P1)` messages were dequeued ahead of `NORMAL (P2)` messages (`dequeue_seq` 1–6), and every message was finalized once (`pending_remaining=0`, `processing_remaining=0`).
 
 ---
 
