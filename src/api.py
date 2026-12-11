@@ -831,9 +831,9 @@ def get_architecture_data() -> Dict[str, Any]:
             {"metric": "Peak-hour turns (x3)", "normal": f"{normal['total_peak_turns']:,}", "festival": f"{festival['total_peak_turns']:,}"},
             {"metric": "Turns / second", "normal": f"{int(normal['turns_per_second'])}", "festival": f"{int(festival['turns_per_second'])}"},
             {"metric": "Concurrent turns (x4s)", "normal": f"{int(normal['concurrent_turns'])}", "festival": f"{int(festival['concurrent_turns'])}"},
-            {"metric": "Containers before headroom (/40)", "normal": f"{int(normal['containers_without_headroom'])}", "festival": f"{int(normal['containers_without_headroom'])}"},
-            {"metric": "Containers with 50% headroom", "normal": f"{int(normal['containers_with_headroom'])}", "festival": f"{int(normal['containers_with_headroom'])}"},
-            {"metric": "LLM requests / minute", "normal": f"{int(normal['llm_requests_per_minute']):,}", "festival": f"{int(normal['llm_requests_per_minute']):,}"},
+            {"metric": "Containers before headroom (/40)", "normal": f"{int(normal['containers_without_headroom'])}", "festival": f"{int(festival['containers_without_headroom'])}"},
+            {"metric": "Containers with 50% headroom", "normal": f"{int(normal['containers_with_headroom'])}", "festival": f"{int(festival['containers_with_headroom'])}"},
+            {"metric": "LLM requests / minute", "normal": f"{int(normal['llm_requests_per_minute']):,}", "festival": f"{int(festival['llm_requests_per_minute']):,}"},
         ],
         "cost_comparison": {
             "uncached": {

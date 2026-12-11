@@ -29,8 +29,8 @@
    - **Normal Day:** `3,600` peak convos | `10,800` turns | `3` TPS | `12` concurrent turns | `0.3` raw (`1` with ceiling + 50% headroom) | `324` LLM RPM (`10.8%` of 3k).
    - **Festival Day:** `72,000` peak convos | `216,000` turns | `60` TPS | `240` concurrent turns | `6` raw (`9` with ceiling + 50% headroom) | `6,480` LLM RPM (`216%` of 3k → fails; `72%` of 9k → sufficient with 2-week advance notice).
 4. **Result:** **`PASS`**
-5. **Issues Found:** None — all code, notebooks, UI tables, SVG charts, and reports agree identically.
-6. **Changes Made:** No formula changes required (all calculations preserved untouched).
+5. **Issues Found:** `GET /api/architecture` (`get_architecture_data()`) previously populated three `sizing_table` festival cells from the `normal` dict (`1`, `1`, `324`) instead of `festival` (`6`, `9`, `6,480`). (Note: in `traffic_simulator.py`, `normal['containers_without_headroom']` evaluates to `1` because `math.ceil(12 / 40) = math.ceil(0.3) = 1`.)
+6. **Changes Made:** Corrected the three festival rows in `src/api.py` `get_architecture_data()` to read `festival['containers_without_headroom']` (`"6"`), `festival['containers_with_headroom']` (`"9"`), and `festival['llm_requests_per_minute']` (`"6,480"`), preserving all `traffic_simulator.py` formulas untouched, and added regression test `tests/test_api_regression.py`.
 7. **Remaining Limitations:** Derived from deterministic queueing arithmetic (`Little's Law`) per problem parameters.
 
 ---

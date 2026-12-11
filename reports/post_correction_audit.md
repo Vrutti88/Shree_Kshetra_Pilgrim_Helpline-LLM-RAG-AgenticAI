@@ -28,7 +28,7 @@
 | **UI Exact 4-Section Structure & RAG Inspector** | `FAIL` / `NOT IMPLEMENTED` | **`PASS`** (API + JS checks) | `1. AI Agent Demo`, `2. RAG & Knowledge Base`, `3. Deployment Monitoring`, `4. Capacity & Cost Analysis`; `node --check` exit `0` |
 | **55% FAQ Workload in Monitoring Burst Sim** | `PARTIAL` (`51/60 = 85%`) | **`PASS`** (`33/60 = 55.0%`) | `faq_eligible_messages=33`, `non_faq_messages=27`, `cache_hits=33`, `cache_misses=23`, `llm_requests_avoided=59.4` |
 | **Queue-Backed `/webhook` & Meta Handshake** | `PARTIAL` (sync `/webhook`) | **`PASS`** (Local queue) / `NOT VERIFIED` (Live Meta API) | `POST /webhook` dequeues via `asyncio.PriorityQueue`; `GET /webhook` verified `503`/`403`/`200`; live Meta send unconfigured |
-| **Capacity Sizing & Cost Arithmetic (Tasks 133.2 & 133.4)** | `PASS` | **`PASS`** | Normal (`1` pod, `324` RPM), Festival (`9` pods, `6,480` RPM), Cost (`₹9,72,000` -> `₹4,37,400`, `₹13,608` 7d container) unchanged & verified |
+| **Capacity Sizing & Cost Arithmetic (Tasks 133.2 & 133.4)** | `PARTIAL` (`GET /api/architecture` `sizing_table` copied `normal` values into 3 festival rows) | **`PASS`** | Fixed `get_architecture_data()` (`6`, `9`, `6,480`), verified `/api/architecture` & `/api/dashboard` via `tests/test_api_regression.py` (`Normal`: `1` pod, `324` RPM; `Festival`: `9` pods, `6,480` RPM; `Cost`: `₹9,72,000` -> `₹4,37,400`, `₹13,608`) |
 | **Release Hygiene (Task 133.5 — 6 Practices)** | `PASS` | **`PASS`** | `/health`, `/ready` (`200`/`503`), `PromptRegistry` (`v1`/`v2`/`v3` rollback), canary promote/rollback, secrets hygiene, `trace_id`, festival freeze |
 | **All 6 Jupyter Notebooks Execution** | `PASS` (stale NB 03 output) | **`PASS`** | `jupyter nbconvert --execute --inplace` succeeded on `01`, `02`, `03`, `04`, `05`, and `06` with zero errors |
 | **Docker / Kubernetes / Live Redis Runtime** | `NOT VERIFIED` | **`NOT VERIFIED`** | Static YAML validation passed (`yaml.safe_load`), but `docker`, `kubectl`, and local `redis-server` binaries are not installed on this Mac |
@@ -73,13 +73,14 @@
 - **Modified:**
   - `src/rag_engine.py` — Updated Gemini model to `gemini-3.5-flash-lite`, classified 6 failure types, separated key presence from live availability, added domain/premise guardrails (`assess_query`), lexical+dense candidate union, response grounding validation (`validate_llm_response`), and ChromaDB collection collision safety.
   - `src/agent.py` — Integrated `assess_query` pre-routing guardrail, fixed `"sanctum"` / road-closure intent routing, hardened `tool_check_darshan_timings`, and propagated LLM status/error metadata.
-  - `src/api.py` — Fixed deterministic `33/60` (`55.0%`) FAQ simulation split, added `GET /api/rag/kb`, `POST /api/rag/retrieve`, `POST /api/llm/test`, separated `gemini_key_configured` from `llm_health`, and upgraded `/webhook` (`GET` Meta verification challenge + `asyncio.PriorityQueue`-backed `POST /webhook` worker with optional Meta Graph API delivery).
+  - `src/api.py` — Fixed deterministic `33/60` (`55.0%`) FAQ simulation split, fixed `get_architecture_data()` `sizing_table` festival rows (`6`, `9`, `6,480` instead of duplicated `normal` values), added `GET /api/rag/kb`, `POST /api/rag/retrieve`, `POST /api/llm/test`, separated `gemini_key_configured` from `llm_health`, and upgraded `/webhook` (`GET` Meta verification challenge + `asyncio.PriorityQueue`-backed `POST /webhook` worker with optional Meta Graph API delivery).
   - `src/static/index.html` — Rebuilt UI to exact 4 required sections (`1. AI Agent Demo`, `2. RAG & Knowledge Base`, `3. Deployment Monitoring`, `4. Capacity & Cost Analysis`).
   - `.env.example` — Added `GEMINI_MODEL=gemini-3.5-flash-lite` and blank Meta WhatsApp API placeholders.
   - `notebooks/01_Project_Overview.ipynb` – `06_Cost_and_Final_Analysis.ipynb` — Re-executed top-to-bottom cleanly against fixed code (notably updating saved outputs in Notebook 03).
   - `README.md`, `reports/project_report.md`, `reports/results_summary.md`, `reports/final_project_audit.md` — Synced documentation with verified behavior and limitations.
 - **Created:**
   - `reports/post_correction_audit.md` (this report).
+  - `tests/test_api_regression.py` — Regression suite verifying all `GET /api/architecture` `sizing_table` rows and `/api/dashboard` Normal vs. Festival capacity values.
 
 ---
 
