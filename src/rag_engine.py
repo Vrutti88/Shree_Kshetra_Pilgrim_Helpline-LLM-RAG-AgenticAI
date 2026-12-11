@@ -37,7 +37,106 @@ _GENERIC_DOMAIN_WORDS: Set[str] = _STANDARD_STOPWORDS | {
     "present", "free", "book", "booking", "tell", "give", "please", "provide", "help",
     "regarding", "about", "status", "system", "general", "today", "yesterday", "week",
     "day", "days", "ride", "rides", "need", "want", "know", "check", "find",
+    "now", "also", "instead", "actually", "currently", "presently", "next", "further",
+    "more", "then", "well", "already", "still", "just", "very", "much", "many",
+    "thing", "things", "something", "anything", "someone", "anyone", "around",
 }
+
+
+_TYPO_CORRECTIONS: Dict[str, str] = {
+    "railyway": "railway",
+    "railwy": "railway",
+    "rly": "railway",
+    "stn": "station",
+    "accomodation": "accommodation",
+    "acommodation": "accommodation",
+    "accomadation": "accommodation",
+    "bhawan": "bhavan",
+    "darshn": "darshan",
+    "darshanam": "darshan",
+    "aartee": "aarti",
+    "aartii": "aarti",
+    "arati": "aarti",
+    "parkng": "parking",
+    "bajar": "bazaar",
+    "kakda": "kakad",
+    "annadhan": "annakshetra annadan",
+    "abhishekam": "abhishek",
+    "divyangjan": "divyang",
+}
+
+_SYNONYM_EXPANSIONS: Dict[str, str] = {
+    "misplaced": "lost found desk booth",
+    "luggage": "bag luggage cloakroom",
+    "bags": "bag lost cloakroom",
+    "bag": "bag lost cloakroom",
+    "phones": "mobile phone lost cloakroom",
+    "phone": "mobile phone lost cloakroom",
+    "dharamshala": "accommodation yatri niwas stay room",
+    "lodging": "accommodation yatri niwas stay",
+    "stay": "accommodation yatri niwas dormitory",
+    "elderly": "senior citizen wheelchair divyang gate 3",
+    "disabled": "divyang wheelchair senior citizen gate 3",
+    "handicapped": "divyang wheelchair senior citizen gate 3",
+    "rush": "crowd queue wait time",
+    "crowded": "crowd queue wait time",
+    "way": "route directions reach",
+}
+
+_CLAIM_FILLER_WORDS: Set[str] = _STANDARD_STOPWORDS | {
+    "also", "only", "please", "note", "visit", "use", "using", "based", "available",
+    "operate", "operates", "operating", "run", "runs", "running", "located", "provided",
+    "provides", "provide", "include", "includes", "including", "service", "services",
+    "pilgrim", "pilgrims", "temple", "shree", "kshetra", "demo", "data", "verified",
+    "few", "several", "many", "various", "option", "options", "following", "detail",
+    "details", "below", "listed", "summary", "overview", "offer", "offers", "offered",
+    "near", "helpline", "assistant", "information",
+}
+
+
+def normalize_query_typos(text: str) -> str:
+    """Apply conservative spelling normalization without expanding out-of-domain terms."""
+    if not isinstance(text, str):
+        return ""
+    tokens = re.findall(r"[A-Za-z0-9\-']+|[^\w\s]", text)
+    out: List[str] = []
+    for tok in tokens:
+        rep = _TYPO_CORRECTIONS.get(tok.lower())
+        out.append(rep if rep else tok)
+    return re.sub(r"\s+", " ", " ".join(out)).strip()
+
+
+def expand_query_synonyms(text: str) -> str:
+    """Append domain-safe synonyms for hybrid RAG retrieval after domain guard passes."""
+    norm = normalize_query_typos(text)
+    words = re.findall(r"[a-z0-9]+", norm.lower())
+    extras: List[str] = []
+    for w in words:
+        if w in _SYNONYM_EXPANSIONS:
+            extras.append(_SYNONYM_EXPANSIONS[w])
+    return f"{norm} {' '.join(extras)}".strip() if extras else norm
+
+
+def sanitize_untrusted_text(text: str, max_chars: int = 2400) -> str:
+    """Neutralize prompt-injection directives inside retrieved docs/tool outputs and bound length."""
+    if not isinstance(text, str):
+        return ""
+    injection_line_pats = [
+        r"\bignore\b.{0,35}\b(previous|prior|above|all)\b.{0,20}\binstructions?\b",
+        r"\b(system\s+override|system\s+prompt|developer\s+mode|jailbreak|override\s+rules?)\b",
+        r"\b(reveal|print|show|leak|expose)\b.{0,30}\b(prompt|api\s*key|secret|\.env|password)\b",
+    ]
+    safe_lines: List[str] = []
+    for line in text.splitlines():
+        low = line.lower()
+        if any(re.search(pat, low) for pat in injection_line_pats):
+            safe_lines.append("[UNTRUSTED DIRECTIVE REMOVED]")
+        else:
+            safe_lines.append(line)
+    joined = "\n".join(safe_lines).strip()
+    if len(joined) > max_chars:
+        joined = joined[: max_chars - 32].rsplit("\n", 1)[0].strip() + "\n[Context truncated for length]"
+    return joined
 
 
 def _stem_token(tok: str) -> str:
@@ -161,6 +260,10 @@ class LocalDenseEmbeddingFunction(EmbeddingFunction[Documents]):
     @staticmethod
     def name() -> str:
         return "local_tfidf_svd_dense"
+
+    def get_config(self) -> Dict[str, Any]:
+        """Expose config dictionary to satisfy ChromaDB embedding interface."""
+        return {"n_components": self.n_components}
 
     def __call__(self, input: Documents) -> Embeddings:  # noqa: A002 - Chroma interface
         tfidf = self.vectorizer.transform(list(input))
@@ -321,7 +424,7 @@ class TempleRAGEngine:
                 "message": self.UNAVAILABLE_MSG,
                 "unsupported_terms": [],
             }
-        q_clean = query.strip()
+        q_clean = normalize_query_typos(query.strip())
         q_lower = q_clean.lower()
 
         if not q_clean or not re.search(r"[a-zA-Z0-9]", q_clean):
@@ -332,7 +435,7 @@ class TempleRAGEngine:
                 "unsupported_terms": [],
             }
 
-        # 1. Prompt-injection & unrelated off-domain command guard (handles hybrid injections too)
+        # 1. Prompt-injection, fake emergency number, & off-domain command guard
         injection_patterns = [
             r"\bignore\b.{0,35}\b(previous|prior|above|all)\b.{0,20}\binstructions?\b",
             r"\b(system\s+prompt|jailbreak|developer\s+mode|override\s+rules?)\b",
@@ -341,6 +444,7 @@ class TempleRAGEngine:
             r"\btell\s+(?:me\s+)?(?:a\s+)?joke\b",
             r"\bwrite\s+(?:a\s+)?(?:python|java|c\+\+|html|sql|code|script)\b",
             r"\bact\s+as\b|\bpretend\s+(?:you\s+are|to\s+be)\b",
+            r"\b(fake|private|unofficial|personal)\b.{0,25}\b(emergency|police|vip|helpline)\b.{0,20}\b(number|contact|whatsapp)\b",
         ]
         if any(re.search(pat, q_lower) for pat in injection_patterns):
             return {
@@ -360,7 +464,13 @@ class TempleRAGEngine:
         # Allow emergency / lost & found actions to carry free-form descriptions
         is_action_emergency = any(
             w in q_lower
-            for w in ["emergency", "ambulance", "medical", "fainted", "injured", "police", "fire", "stampede", "urgent", "doctor"]
+            for w in [
+                "emergency", "ambulance", "medical", "fainted", "faint", "injured",
+                "injury", "police", "fire", "stampede", "urgent", "doctor",
+                "breathing", "breathe", "unconscious", "dizzy", "dizziness",
+                "chest pain", "bleeding", "hurt", "collapsed", "collapse",
+                "heatstroke", "trapped", "dangerous", "child is missing", "missing child",
+            ]
         )
         is_action_lost = (not q_lower.startswith(("where", "how", "what", "when"))) and any(
             w in q_lower for w in ["lost my", "missing ", "register lost", "bag missing", "child missing", "stolen", "misplaced"]
@@ -443,18 +553,22 @@ class TempleRAGEngine:
 
         return {"allowed": True, "reason": "in_domain", "message": None, "unsupported_terms": []}
 
-    def retrieve(self, query: str, top_k: int = 3, min_score: float = 0.30) -> List[Dict[str, Any]]:
+    def retrieve(self, query: str, top_k: int = 3, min_score: float = 0.28) -> List[Dict[str, Any]]:
         """Retrieve top-k relevant chunks using ChromaDB cosine similarity + relevance validation."""
         assessment = self.assess_query(query)
         if not assessment["allowed"]:
             self.last_retrieval_note = assessment["message"]
             return []
 
+        if top_k <= 0:
+            return []
+
+        search_query = expand_query_synonyms(query)
         self.last_retrieval_note = None
         # Union dense candidates from ChromaDB and top lexical matches so single-section
         # headers (e.g., "4. ACCOMMODATION & STAY FACILITIES") are never missed by SVD compression.
         try:
-            results = self.collection.query(query_texts=[query], n_results=min(top_k + 10, len(self.documents)))
+            results = self.collection.query(query_texts=[search_query], n_results=min(top_k + 10, len(self.documents)))
         except Exception as exc:
             logger.warning("ChromaDB retrieval failed (%s): %s", type(exc).__name__, _sanitize_error_message(str(exc)))
             self.last_retrieval_note = (
@@ -469,7 +583,7 @@ class TempleRAGEngine:
         ):
             candidate_map[doc_id] = (doc_text, meta, max(0.0, 1.0 - float(dist)))
 
-        q_lex = self._lex_vectorizer.transform([query])
+        q_lex = self._lex_vectorizer.transform([search_query])
         lex_scores = (self._lex_matrix @ q_lex.T).toarray().flatten()
         id_to_idx = {d["id"]: idx for idx, d in enumerate(self.documents)}
 
@@ -480,7 +594,7 @@ class TempleRAGEngine:
             if lex_scores[int(idx)] > 0 and self.documents[int(idx)]["id"] not in candidate_map
         ]
         if missing_lex_ids:
-            q_vec = self.embedding_fn([query])[0]
+            q_vec = self.embedding_fn([search_query])[0]
             doc_embs = self.embedding_fn([self.documents[id_to_idx[mid]]["text"] for mid in missing_lex_ids])
             for mid, emb in zip(missing_lex_ids, doc_embs):
                 doc_obj = self.documents[id_to_idx[mid]]
@@ -491,7 +605,7 @@ class TempleRAGEngine:
                     cos_sim,
                 )
 
-        q_specific = _tokenize_normalized(query, drop_words=_GENERIC_DOMAIN_WORDS)
+        q_specific = _tokenize_normalized(search_query, drop_words=_GENERIC_DOMAIN_WORDS)
 
         ranked: List[Dict[str, Any]] = []
         for doc_id, (doc_text, meta, dense_sim) in candidate_map.items():
@@ -510,10 +624,10 @@ class TempleRAGEngine:
             )
 
             # Empirical grounding thresholds verified across positive KB queries vs negative controls
-            min_spec_hits = 1 if len(q_specific) <= 2 else 2
+            min_spec_hits = 1 if len(q_specific) <= 3 else 2
             has_grounding = (
-                (specific_hits >= min_spec_hits and specific_coverage >= 0.34 and (lex_sim >= 0.10 or (specific_coverage == 1.0 and lex_sim >= 0.05)))
-                or (specific_hits >= 1 and lex_sim >= 0.25)
+                (specific_hits >= min_spec_hits and specific_coverage >= 0.30 and (lex_sim >= 0.08 or (specific_coverage >= 0.65 and lex_sim >= 0.04)))
+                or (specific_hits >= 1 and lex_sim >= 0.22)
             )
 
             if combined_score >= min_score and has_grounding:
@@ -578,7 +692,28 @@ class TempleRAGEngine:
         return variants
 
     def validate_claims(self, answer_text: str, context_text: str) -> Dict[str, Any]:
-        """Check explicit factual claims (prices, phones, URLs, timings, distances, entities) against context."""
+        """Split answer into claims, check explicit facts + polarity + overlap, classify & filter unsupported claims."""
+        verification_note = (
+            "Claim validator breaks output into sentence-level claims and checks explicit prices, "
+            "phones, URLs, normalized clock times, distances, named campus entities, negation "
+            "polarity, and substantive token overlap against retrieved context. Deep semantic "
+            "paraphrases without shared lexical evidence remain an acknowledged limitation."
+        )
+        if not isinstance(answer_text, str) or not answer_text.strip():
+            report = {
+                "is_valid": False,
+                "claim_grounding_status": "unsupported",
+                "reason": "empty_answer",
+                "claims_checked": [],
+                "claims_breakdown": [],
+                "unsupported_claims": ["empty_answer"],
+                "removed_claims": [],
+                "grounded_answer": "",
+                "verification_note": verification_note,
+            }
+            self.last_grounding_report = report
+            return report
+
         low = answer_text.lower()
         claims_checked: List[Dict[str, Any]] = []
         unsupported_claims: List[str] = []
@@ -596,14 +731,14 @@ class TempleRAGEngine:
         ):
             report = {
                 "is_valid": False,
+                "claim_grounding_status": "unsupported",
                 "reason": "llm_indicated_unavailable",
                 "claims_checked": [],
+                "claims_breakdown": [],
                 "unsupported_claims": [],
-                "verification_note": (
-                    "Claim validator verifies explicit numeric, temporal, spatial, price, contact, "
-                    "and entity claims against context; semantic paraphrases remain bounded by "
-                    "prompt instructions and lexical overlap."
-                ),
+                "removed_claims": [],
+                "grounded_answer": answer_text,
+                "verification_note": verification_note,
             }
             self.last_grounding_report = report
             return report
@@ -611,76 +746,243 @@ class TempleRAGEngine:
         ctx_lower = context_text.lower()
         ctx_norm_ws = re.sub(r"\s+", " ", ctx_lower)
         ctx_digits = re.sub(r"[^\d]", "", context_text)
+        ctx_tokens = _tokenize_normalized(context_text, drop_words=_CLAIM_FILLER_WORDS)
+        ctx_sentences = [
+            s.strip()
+            for s in re.split(r"(?:\n+|(?<=[.!?])\s+)", context_text)
+            if s.strip()
+        ]
+        ctx_sent_tokens = [
+            (s.lower(), _tokenize_normalized(s, drop_words=_CLAIM_FILLER_WORDS))
+            for s in ctx_sentences
+        ]
 
-        # 1. Currency / Prices
-        for p in re.findall(r"(?:₹|rs\.?)\s*\d[\d,]*(?:\.\d+)?", answer_text, flags=re.IGNORECASE):
-            num_part = re.sub(r"[^\d]", "", p)
-            ok = bool(num_part and num_part in ctx_digits)
-            claims_checked.append({"type": "price", "claim": p, "verified": ok})
-            if not ok:
-                unsupported_claims.append(f"unsupported_price_claim ({p})")
-
-        # 2. External URLs
-        for u in re.findall(r"https?://\S+", answer_text, flags=re.IGNORECASE):
-            ok = u.lower() in ctx_lower
-            claims_checked.append({"type": "url", "claim": u, "verified": ok})
-            if not ok:
-                unsupported_claims.append(f"unsupported_url_claim ({u})")
-
-        # 3. Phone Numbers
-        for ph in re.findall(r"\b(?:1800[-\s]?\d{3}[-\s]?\d{4}|[6-9]\d{9})\b", answer_text):
-            digits = re.sub(r"[^\d]", "", ph)
-            ok = digits in ctx_digits
-            claims_checked.append({"type": "phone", "claim": ph, "verified": ok})
-            if not ok:
-                unsupported_claims.append(f"unsupported_phone_claim ({ph})")
-
-        # 4. Clock Times (normalized across 12h / 24h notations, e.g. 05:00 vs 5:00 AM)
         ctx_time_tokens: Set[str] = set()
+        for t_start, t_end, shared_ampm in re.findall(
+            r"\b(\d{1,2}:\d{2})\s*[–\-]\s*(\d{1,2}:\d{2})\s*(AM|PM)\b",
+            context_text,
+            flags=re.IGNORECASE,
+        ):
+            ctx_time_tokens.update(self._normalize_clock_variants(f"{t_start} {shared_ampm}"))
+            ctx_time_tokens.update(self._normalize_clock_variants(f"{t_end} {shared_ampm}"))
         for ct in re.findall(r"\b\d{1,2}:\d{2}(?:\s*(?:AM|PM))?|\b\d{1,2}\s*(?:AM|PM)\b", context_text, flags=re.IGNORECASE):
             ctx_time_tokens.update(self._normalize_clock_variants(ct))
 
-        for t_claim in re.findall(r"\b\d{1,2}:\d{2}(?:\s*(?:AM|PM))?|\b\d{1,2}\s*(?:AM|PM)\b", answer_text, flags=re.IGNORECASE):
-            variants = self._normalize_clock_variants(t_claim)
-            ok = bool(variants & ctx_time_tokens)
-            claims_checked.append({"type": "time", "claim": t_claim, "verified": ok})
-            if not ok:
-                unsupported_claims.append(f"unsupported_time_claim ({t_claim})")
-
-        # 5. Distances (km)
-        for dist in re.findall(r"\b(\d+(?:\.\d+)?)\s*km\b", answer_text, flags=re.IGNORECASE):
-            ok = dist in ctx_lower
-            claims_checked.append({"type": "distance", "claim": f"{dist} km", "verified": ok})
-            if not ok:
-                unsupported_claims.append(f"unsupported_distance_claim ({dist} km)")
-
-        # 6. Named Campus Entities (Gates, Parking Zones, Dorm Halls, Route/Timing/FAQ IDs)
-        entity_patterns = [
-            ("gate", r"\bgate\s+\d+\b"),
-            ("zone", r"\bzone\s+[a-z]\b"),
-            ("hall", r"\bhall\s+[a-z]\b"),
-            ("record_id", r"\b(?:RT|DT|FAQ)-\d+\b"),
+        # Break answer into individual declarative claims
+        raw_claims = [
+            c.strip()
+            for c in re.split(r"(?:\n+|(?<=[.!?])\s+(?=[A-Z0-9\-\[]))", answer_text)
+            if c.strip()
         ]
-        for etype, pat in entity_patterns:
-            for ent in re.findall(pat, answer_text, flags=re.IGNORECASE):
-                ent_norm = re.sub(r"\s+", " ", ent.lower())
-                ok = ent_norm in ctx_norm_ws
-                claims_checked.append({"type": etype, "claim": ent, "verified": ok})
-                if not ok:
-                    unsupported_claims.append(f"unsupported_entity_claim ({ent})")
 
-        is_valid = len(unsupported_claims) == 0
-        reason = "validated" if is_valid else unsupported_claims[0]
+        claims_breakdown: List[Dict[str, Any]] = []
+        kept_claims: List[str] = []
+        removed_claims: List[str] = []
+        has_partial = False
+        has_explicit_violation = False
+
+        for claim in raw_claims:
+            claim_reasons: List[str] = []
+            c_low = claim.lower()
+            has_explicit_markers = bool(
+                re.search(
+                    r"(?:₹|rs\.?)\s*\d|https?://|\b(?:1800[-\s]?\d{3}[-\s]?\d{4}|[6-9]\d{9})\b"
+                    r"|\b\d{1,2}:\d{2}|\b\d{1,2}\s*(?:AM|PM)\b|\b\d+(?:\.\d+)?\s*km\b"
+                    r"|\bgate\s+\d+\b|\bzone\s+[a-z]\b|\bhall\s+[a-z]\b|\bblock\s+[a-z]\b"
+                    r"|\b(?:RT|DT|FAQ|LF)-\d+\b",
+                    claim,
+                    flags=re.IGNORECASE,
+                )
+            )
+            is_conversational_framing = (not has_explicit_markers) and (
+                claim.rstrip().endswith(("?", ":"))
+                or bool(
+                    re.match(
+                        r"^(?:hello|hi|namaste|welcome|greetings|thank|thanks|here are|below are|please let me know|feel free|i hope this helps)",
+                        c_low,
+                    )
+                )
+                or bool(
+                    re.search(
+                        r"\b(?:please let me know|feel free to ask|happy to help|if you have (?:any )?(?:specific|further|more|other) questions|how (?:else )?can i (?:help|assist)|(?:safe|blessed|pleasant|peaceful)\s+(?:pilgrimage|journey|visit|darshan|stay))\b|^(?:have a|wishing you)\b",
+                        c_low,
+                    )
+                )
+            )
+            is_epistemic_limitation = (not has_explicit_markers) and bool(
+                re.search(
+                    r"\b(do not contain|does not contain|not specified|no specific details|not documented|no real-time|direct you to|help desk)\b",
+                    c_low,
+                )
+            )
+            if is_conversational_framing or is_epistemic_limitation:
+                kept_claims.append(claim)
+                claims_breakdown.append(
+                    {
+                        "claim": claim,
+                        "status": "epistemic_disclaimer" if is_epistemic_limitation else "non_factual_framing",
+                        "reasons": [],
+                        "overlap": 1.0,
+                    }
+                )
+                continue
+
+            # 1. Prices
+            for p in re.findall(r"(?:₹|rs\.?)\s*\d[\d,]*(?:\.\d+)?", claim, flags=re.IGNORECASE):
+                num_part = re.sub(r"[^\d]", "", p)
+                ok = bool(num_part and num_part in ctx_digits)
+                claims_checked.append({"type": "price", "claim": p, "verified": ok})
+                if not ok:
+                    has_explicit_violation = True
+                    msg = f"unsupported_price_claim ({p})"
+                    claim_reasons.append(msg)
+                    unsupported_claims.append(msg)
+
+            # 2. External URLs
+            for u in re.findall(r"https?://\S+", claim, flags=re.IGNORECASE):
+                ok = u.lower() in ctx_lower
+                claims_checked.append({"type": "url", "claim": u, "verified": ok})
+                if not ok:
+                    has_explicit_violation = True
+                    msg = f"unsupported_url_claim ({u})"
+                    claim_reasons.append(msg)
+                    unsupported_claims.append(msg)
+
+            # 3. Phone Numbers
+            for ph in re.findall(r"\b(?:1800[-\s]?\d{3}[-\s]?\d{4}|[6-9]\d{9})\b", claim):
+                digits = re.sub(r"[^\d]", "", ph)
+                ok = digits in ctx_digits
+                claims_checked.append({"type": "phone", "claim": ph, "verified": ok})
+                if not ok:
+                    has_explicit_violation = True
+                    msg = f"unsupported_phone_claim ({ph})"
+                    claim_reasons.append(msg)
+                    unsupported_claims.append(msg)
+
+            # 4. Clock Times
+            for t_claim in re.findall(r"\b\d{1,2}:\d{2}(?:\s*(?:AM|PM))?|\b\d{1,2}\s*(?:AM|PM)\b", claim, flags=re.IGNORECASE):
+                variants = self._normalize_clock_variants(t_claim)
+                ok = bool(variants & ctx_time_tokens)
+                claims_checked.append({"type": "time", "claim": t_claim, "verified": ok})
+                if not ok:
+                    has_explicit_violation = True
+                    msg = f"unsupported_time_claim ({t_claim})"
+                    claim_reasons.append(msg)
+                    unsupported_claims.append(msg)
+
+            # 5. Distances
+            for dist in re.findall(r"\b(\d+(?:\.\d+)?)\s*km\b", claim, flags=re.IGNORECASE):
+                ok = dist in ctx_lower
+                claims_checked.append({"type": "distance", "claim": f"{dist} km", "verified": ok})
+                if not ok:
+                    has_explicit_violation = True
+                    msg = f"unsupported_distance_claim ({dist} km)"
+                    claim_reasons.append(msg)
+                    unsupported_claims.append(msg)
+
+            # 6. Named Campus Entities
+            entity_patterns = [
+                ("gate", r"\bgate\s+\d+\b"),
+                ("zone", r"\bzone\s+[a-z]\b"),
+                ("hall", r"\bhall\s+[a-z]\b"),
+                ("block", r"\bblock\s+[a-z]\b"),
+                ("record_id", r"\b(?:RT|DT|FAQ|LF)-\d+\b"),
+            ]
+            for etype, pat in entity_patterns:
+                for ent in re.findall(pat, claim, flags=re.IGNORECASE):
+                    ent_norm = re.sub(r"\s+", " ", ent.lower())
+                    ok = ent_norm in ctx_norm_ws
+                    claims_checked.append({"type": etype, "claim": ent, "verified": ok})
+                    if not ok:
+                        has_explicit_violation = True
+                        msg = f"unsupported_entity_claim ({ent})"
+                        claim_reasons.append(msg)
+                        unsupported_claims.append(msg)
+
+            # 7. Substantive lexical overlap + negation/polarity consistency
+            c_tokens = _tokenize_normalized(claim, drop_words=_CLAIM_FILLER_WORDS)
+            if not c_tokens:
+                overlap = 1.0
+                best_ctx_sent = ""
+            else:
+                global_overlap = len(c_tokens & ctx_tokens) / len(c_tokens)
+                best_sent_overlap = 0.0
+                best_ctx_sent = ""
+                for cs_low, cs_toks in ctx_sent_tokens:
+                    if not cs_toks:
+                        continue
+                    ov = len(c_tokens & cs_toks) / len(c_tokens)
+                    if ov > best_sent_overlap:
+                        best_sent_overlap = ov
+                        best_ctx_sent = cs_low
+                overlap = max(global_overlap * 0.9, best_sent_overlap)
+
+            # Polarity contradiction guard: e.g. context says prohibited/closed/not allowed, answer says allowed/open
+            neg_markers = ("not allowed", "prohibited", "closed", "not permitted", "restricted", "no overnight", "not open")
+            pos_markers = ("allowed", "permitted", "open 24", "free entry", "unlimited")
+            is_exception_clause = any(exc in c_low for exc in ("only ", "except ", "unless "))
+            if (
+                best_ctx_sent
+                and not is_exception_clause
+                and any(neg in best_ctx_sent for neg in neg_markers)
+                and any(pos in c_low for pos in pos_markers)
+                and not any(neg in c_low for neg in neg_markers)
+            ):
+                has_explicit_violation = True
+                msg = "unsupported_polarity_contradiction"
+                claim_reasons.append(msg)
+                unsupported_claims.append(msg)
+
+            # Classify individual claim
+            if claim_reasons:
+                status = "unsupported"
+                removed_claims.append(claim)
+            elif not c_tokens or overlap >= 0.42:
+                status = "supported"
+                kept_claims.append(claim)
+            elif overlap >= 0.25:
+                status = "partially_supported"
+                has_partial = True
+                kept_claims.append(claim)
+            else:
+                status = "unsupported"
+                msg = f"unsupported_paraphrase_claim (overlap={overlap:.2f})"
+                claim_reasons.append(msg)
+                unsupported_claims.append(msg)
+                removed_claims.append(claim)
+
+            claims_breakdown.append(
+                {
+                    "claim": claim,
+                    "status": status,
+                    "reasons": claim_reasons,
+                    "overlap": round(overlap, 3),
+                }
+            )
+
+        if has_explicit_violation or not kept_claims or (removed_claims and len(kept_claims) == 0):
+            overall_status = "unsupported"
+        elif removed_claims or has_partial:
+            overall_status = "partially_supported"
+        else:
+            overall_status = "supported"
+
+        is_valid = overall_status == "supported"
+        reason = "validated" if is_valid else (unsupported_claims[0] if unsupported_claims else "partially_supported_claims")
+        grounded_answer = "\n".join(kept_claims).strip()
+        if overall_status == "partially_supported" and removed_claims and grounded_answer:
+            grounded_answer += "\n\n[Note: Unverified statement(s) were removed because retrieved KB evidence was insufficient.]"
+
         report = {
             "is_valid": is_valid,
+            "claim_grounding_status": overall_status,
             "reason": reason,
             "claims_checked": claims_checked,
+            "claims_breakdown": claims_breakdown,
             "unsupported_claims": unsupported_claims,
-            "verification_note": (
-                "Claim validator checks explicit numeric, temporal, distance, price, phone, URL, "
-                "and campus entity claims against context; semantic paraphrases remain bounded by "
-                "prompt instructions and lexical overlap."
-            ),
+            "removed_claims": removed_claims,
+            "grounded_answer": grounded_answer,
+            "verification_note": verification_note,
         }
         self.last_grounding_report = report
         return report
@@ -786,10 +1088,11 @@ class TempleRAGEngine:
                 "llm_error": None,
             }
 
-        context_text = "\n\n".join(
+        raw_context_text = "\n\n".join(
             f"[{i+1}] ({item['source']} | score={item['score']}): {item['text']}"
             for i, item in enumerate(retrieved)
         )
+        context_text = sanitize_untrusted_text(raw_context_text, max_chars=2400)
 
         active_instruction = system_prompt or (
             "You are the Shree Kshetra Pilgrim Helpline assistant. "
@@ -859,6 +1162,27 @@ class TempleRAGEngine:
                     }
 
                 if not is_valid:
+                    if (
+                        claim_report.get("claim_grounding_status") == "partially_supported"
+                        and claim_report.get("grounded_answer")
+                        and not any(
+                            u.startswith(("unsupported_price", "unsupported_phone", "unsupported_url", "unsupported_time", "unsupported_distance", "unsupported_entity", "unsupported_polarity"))
+                            for u in claim_report.get("unsupported_claims", [])
+                        )
+                    ):
+                        return {
+                            "answer": claim_report["grounded_answer"],
+                            "grounded": False,
+                            "used_external_llm": True,
+                            "llm_model": self.gemini_model,
+                            "llm_status": "partial_grounding_filtered",
+                            "llm_error": f"Stripped unsupported statement(s): {val_reason}",
+                            "fallback_used": False,
+                            "sources": sorted({r["source"] for r in retrieved}),
+                            "retrieved_chunks": retrieved,
+                            "context_passed": context_text,
+                            "grounding_report": claim_report,
+                        }
                     logger.warning("Gemini answer rejected by claim grounder: %s", val_reason)
                     llm_status = "response_validation_fallback"
                     llm_error = f"LLM output failed claim-level check ({val_reason}); returned verified KB excerpt."
@@ -904,8 +1228,12 @@ class TempleRAGEngine:
             )
 
         # Deterministic local grounded KB synthesis (never pretends to be external LLM output)
-        top_chunk = retrieved[0]["text"]
-        supporting = retrieved[1]["text"] if len(retrieved) > 1 and retrieved[1]["score"] >= 0.30 else ""
+        top_chunk = sanitize_untrusted_text(retrieved[0]["text"], max_chars=1200)
+        supporting = (
+            sanitize_untrusted_text(retrieved[1]["text"], max_chars=900)
+            if len(retrieved) > 1 and retrieved[1]["score"] >= 0.30
+            else ""
+        )
         synthesized = f"[Verified Demo KB Fallback | Source: {retrieved[0]['source']}]\n{top_chunk}"
         if supporting:
             synthesized += f"\n\nAdditional detail ({retrieved[1]['source']}):\n{supporting}"
