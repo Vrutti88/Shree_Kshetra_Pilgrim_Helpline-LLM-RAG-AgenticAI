@@ -67,14 +67,14 @@ Reference diagrams in `diagrams/`:
 ## 8. Implementation
 Modular Python components reside in `src/`:
 - `src/traffic_simulator.py`: Capacity formulas, 24-hour curves, and 90-minute spike timelines.
-- `src/rag_engine.py`: Document chunking, ChromaDB vector indexing, hybrid retrieval, and grounded answering.
-- `src/agent.py`: `ConversationStateStore` and `PilgrimAgent` with 5 explicit tools and prompt versioning support.
-- `src/faq_cache.py`: Top-20 FAQ cache with Redis support and conservative TF-IDF matching fallback (`threshold=0.55`).
+- `src/rag_engine.py`: Document chunking, ChromaDB vector indexing, hybrid candidate retrieval with concept-coverage domain guardrails (`assess_query`), live Google Gemini integration (`gemini-3.5-flash-lite` default via `GEMINI_MODEL`) with classified error handling (`api_key_missing`, `invalid_api_key`, `model_not_found`, `rate_limit_exceeded`, `network_failure`, `other_llm_error`), response grounding validation, and local fallback synthesis.
+- `src/agent.py`: `ConversationStateStore` and `PilgrimAgent` with prompt-injection/false-premise guardrails, intent detection, 5 explicit tools, and prompt versioning support.
+- `src/faq_cache.py`: Top-20 FAQ cache with Redis support and conservative TF-IDF matching fallback (`threshold=0.63`).
 - `src/queue_manager.py`: `AsyncQueueProcessor`, idempotency filter, priority lanes, `SimulatedRateLimiter`, and backoff retries.
 - `src/autoscaler.py`: Discrete-time simulator modeling 45s cold starts, 40-turn capacity, and 50% headroom.
 - `src/cost_calculator.py`: Unit-cost and 1-day LLM vs. 7-day container comparison utilities.
 - `src/release_hygiene.py`: `PromptRegistry`, `simulate_canary_release`, and `RequestTracer`.
-- `src/api.py`: FastAPI service exposing `GET /health`, `GET /ready`, and simulated `POST /webhook`.
+- `src/api.py` & `src/static/index.html`: FastAPI service and lightweight 4-section UI (`1. AI Agent Demo`, `2. RAG & Knowledge Base`, `3. Deployment Monitoring`, `4. Capacity & Cost Analysis`) exposing `/health`, `/ready`, `/api/chat`, `/api/rag/kb`, `/api/rag/retrieve`, `/api/llm/test`, and queue-backed `GET`/`POST /webhook`.
 
 ---
 
@@ -146,13 +146,17 @@ Distinguishing **one festival day of LLM costs** from **seven days of container 
 ---
 
 ## 14. Testing and Results
-All Python modules passed `py_compile`, all unit/integration checks passed (FastAPI `TestClient`, `FAQCache`, `AsyncQueueProcessor`, `PilgrimAgent`, `PromptRegistry`, `simulate_canary_release`, `RequestTracer`, YAML checks), and all six Jupyter notebooks executed top-to-bottom without errors.
+- All Python modules passed `py_compile`, deployment YAML manifests passed `yaml.safe_load`, and UI JavaScript passed `node --check`.
+- Verified live `gemini-3.5-flash-lite` integration plus all 6 Gemini failure/fallback paths (`api_key_missing`, `invalid_api_key`, `model_not_found`, simulated `rate_limit_exceeded`, simulated `network_failure`, and hallucinated price rejection).
+- Verified 12/12 domain-restriction regression cases (including helicopter/WiFi price refusal and 24-hour/helicopter false-assumption correction) and all 5 agent tools.
+- Verified FastAPI endpoints via `TestClient` (`/health`, `/ready`, `/api/chat`, `/api/rag/kb`, `/api/rag/retrieve`, `/api/dashboard`, `/api/monitoring` `33/60` = `55%` FAQ-eligible split, `/api/architecture`, and `asyncio.PriorityQueue`-backed `GET`/`POST /webhook`), and executed all 6 Jupyter notebooks (`01`–`06`) top-to-bottom without errors.
 
 ---
 
 ## 15. Limitations
 - Queueing, rate limiting, canary traffic, tracing, and autoscaling are local Python simulations rather than live multi-node cloud deployments.
-- Docker and Kubernetes manifests are validated locally for syntax and configuration consistency, not deployed to a remote cluster.
+- Live Meta WhatsApp Cloud API outbound delivery is implemented behind environment credentials (`WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`), but remains unverified without real Meta credentials (`outbound_delivery_status: "skipped_no_credentials"` in demo runs).
+- Docker (`docker` not installed locally), Kubernetes deployment (`kubectl` not installed locally), live Redis/RabbitMQ daemons, and live headless Chrome UI rendering remain unverified at runtime on this machine.
 - All temple data and helpline numbers are fictional academic demonstration data.
 - Cost estimates cover direct LLM requests and container hours only, excluding storage, networking, and monitoring costs.
 

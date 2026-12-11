@@ -60,6 +60,15 @@ class ConversationStateStore:
             except Exception:
                 pass
 
+    def clear_history(self, user_id: str) -> None:
+        """Clear stored conversation history for a user session."""
+        self._memory.pop(user_id, None)
+        if self.redis_client is not None:
+            try:
+                self.redis_client.delete(f"conv:{user_id}")
+            except Exception:
+                pass
+
 
 @dataclass
 class AgentResponse:
@@ -74,6 +83,10 @@ class AgentResponse:
     llm_calls_made: float
     sources: List[str]
     grounded: bool
+    used_external_llm: bool = False
+    llm_status: Optional[str] = None
+    llm_error: Optional[str] = None
+    rejection_reason: Optional[str] = None
 
 
 class PilgrimAgent:
@@ -107,19 +120,35 @@ class PilgrimAgent:
     def tool_check_darshan_timings(self, query: str) -> Dict[str, Any]:
         """Tool 2: Structured lookup of normal and festival darshan/aarti schedules."""
         q_lower = query.lower()
-        matches = self.timings_df[
-            self.timings_df.apply(
-                lambda r: any(
-                    tok in f"{r['session_name']} {r['entry_gate']} {r['notes']}".lower()
-                    for tok in re.findall(r"[a-z]{3,}", q_lower)
-                ),
-                axis=1,
-            )
-        ]
+        generic_timing_words = {
+            "what", "when", "where", "how", "today", "temple", "shree", "kshetra",
+            "status", "darshan", "timing", "timings", "schedule", "hours", "hour",
+            "open", "close", "free", "book", "zone", "rides", "available", "info",
+        }
+        tokens = [t for t in re.findall(r"[a-z]{3,}", q_lower) if t not in generic_timing_words]
+        # Expand "closure" to also match "closed" / "closing" / "sanitization" rows
+        expanded_tokens = set(tokens)
+        if "closure" in expanded_tokens or "closed" in expanded_tokens:
+            expanded_tokens.update({"closed", "closing", "closure", "cleaning", "sanitization"})
+
+        if expanded_tokens:
+            matches = self.timings_df[
+                self.timings_df.apply(
+                    lambda r: any(
+                        tok
+                        in f"{r['session_name']} {r['entry_gate']} {r['normal_day_status']} {r['festival_day_status']} {r['notes']}".lower()
+                        for tok in expanded_tokens
+                    ),
+                    axis=1,
+                )
+            ]
+        else:
+            matches = self.timings_df
+
         if matches.empty:
             matches = self.timings_df
 
-        lines = ["[DEMO DATA] Shree Kshetra Darshan & Aarti Schedule:"]
+        lines = ["[DEMO DATA] Shree Kshetra Darshan, Aarti & Sanctum Closure Schedule:"]
         for _, row in matches.head(5).iterrows():
             lines.append(
                 f"- {row['session_name']} ({row['start_time']}–{row['end_time']}, {row['entry_gate']}): "
@@ -224,16 +253,21 @@ class PilgrimAgent:
     # Intent Detection & Agent Loop
     # ------------------------------------------------------------------
     def detect_intent(self, query: str) -> str:
-        """Classify pilgrim intent to route to the appropriate tool."""
+        """Classify pilgrim intent to route to the appropriate tool or guardrail."""
+        assessment = self.rag.assess_query(query)
+        if not assessment["allowed"]:
+            return "out_of_scope"
+
         q = query.lower()
         if any(w in q for w in ["emergency", "ambulance", "medical", "fainted", "injured", "police", "fire", "stampede", "urgent", "doctor"]):
             return "emergency_assistance"
         if any(w in q for w in ["lost", "missing", "found", "stolen", "misplaced", "register lost", "bag missing", "child missing"]):
             return "lost_and_found"
-        if any(w in q for w in ["darshan", "aarti", "kakad", "shej", "timing", "timings", "open", "close", "schedule"]):
-            return "darshan_timings"
-        if any(w in q for w in ["route", "reach", "railway", "bus stand", "shuttle", "road closure", "closed", "diversion", "parking", "how to go", "directions"]):
+        # Check road/traffic closures before general darshan timings so road-closure queries hit routes
+        if any(w in q for w in ["route", "reach", "railway", "bus stand", "shuttle", "road closure", "road", "diversion", "parking", "how to go", "directions"]):
             return "routes_and_parking"
+        if any(w in q for w in ["darshan", "aarti", "kakad", "shej", "abhishek", "timing", "timings", "closure", "open", "close", "schedule"]):
+            return "darshan_timings"
         return "general_temple_info"
 
     def handle_message(
@@ -242,14 +276,33 @@ class PilgrimAgent:
         query: str,
         bypass_cache: bool = False,
     ) -> AgentResponse:
-        """Process one pilgrim turn: state -> FAQ cache -> intent routing -> tool -> state."""
+        """Process one pilgrim turn: domain guardrail -> state -> FAQ cache -> tool -> state."""
+        assessment = self.rag.assess_query(query)
+        if not assessment["allowed"]:
+            refusal = assessment["message"] or self.rag.UNAVAILABLE_MSG
+            self.state_store.append_turn(user_id, "user", query)
+            self.state_store.append_turn(user_id, "assistant", refusal)
+            return AgentResponse(
+                user_id=user_id,
+                query=query,
+                intent="out_of_scope",
+                tool_used="domain_guardrail",
+                answer=refusal,
+                cache_hit=False,
+                llm_calls_made=0.0,
+                sources=[],
+                grounded=False,
+                used_external_llm=False,
+                llm_status=self.rag.last_llm_status.get("status"),
+                llm_error=None,
+                rejection_reason=assessment["reason"],
+            )
+
         history = self.state_store.get_history(user_id)
         intent = self.detect_intent(query)
 
         # Emergency and active Lost & Found registration always bypass FAQ cache for action
         if self.faq_cache is not None and not bypass_cache and intent not in {"emergency_assistance", "lost_and_found"}:
-            # Skip FAQ cache if user explicitly asks to register or check specific route/timing details?
-            # Top-20 FAQ cache safely handles common informational questions.
             cache_res = self.faq_cache.lookup(query)
             if cache_res["hit"]:
                 self.state_store.append_turn(user_id, "user", query)
@@ -264,6 +317,9 @@ class PilgrimAgent:
                     llm_calls_made=0.0,
                     sources=[f"temple_faqs.csv ({cache_res['faq_id']})"],
                     grounded=True,
+                    used_external_llm=False,
+                    llm_status="bypassed_by_cache",
+                    llm_error=None,
                 )
 
         # Tool selection and execution
@@ -272,8 +328,11 @@ class PilgrimAgent:
             result = self.tool_get_emergency_assistance(query)
             llm_calls = 0.0
         elif intent == "lost_and_found":
-            # Distinguish procedure question vs actual registration
-            if any(w in query.lower() for w in ["register", "report", "my ", "lost my", "missing "]):
+            q_lower = query.lower().strip()
+            is_info_question = q_lower.startswith(("where", "how", "what", "when"))
+            if (not is_info_question) and any(
+                w in q_lower for w in ["register", "report", "my ", "lost my", "missing "]
+            ):
                 tool_name = "register_lost_and_found"
                 result = self.tool_register_lost_and_found(
                     description=query,
@@ -311,4 +370,8 @@ class PilgrimAgent:
             llm_calls_made=llm_calls,
             sources=result["sources"],
             grounded=result["grounded"],
+            used_external_llm=bool(result.get("used_external_llm", False)),
+            llm_status=result.get("llm_status"),
+            llm_error=result.get("llm_error"),
+            rejection_reason=result.get("rejection_reason"),
         )
