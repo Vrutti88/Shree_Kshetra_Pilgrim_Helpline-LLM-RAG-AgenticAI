@@ -16,7 +16,8 @@ The primary learning interface remains the **six Jupyter notebooks (`notebooks/0
 
 ### A. LLM Integration & Gateway (`src/llm_gateway.py`)
 - Uses the `google-genai` SDK (default `gemini-3.5-flash-lite`) via `LLMGateway`.
-- Enforces configurable rate limits (**3,000 RPM** default; **9,000 RPM** only for approved festival mode after two weeks' notice), retry with exponential backoff on transient failures / HTTP 429, and clean error classification (`api_key_missing`, `invalid_api_key`, `model_not_found`, `rate_limit_exceeded`, `network_failure`, `other_llm_error`).
+- Enforces configurable rate limits (**3,000 RPM** default; **9,000 RPM** only for approved festival mode after two weeks' notice) and clean error classification (`api_key_missing`, `invalid_api_key`, `model_not_found`, `rate_limit_exceeded`, `network_failure`, `other_llm_error`).
+- **Retry & Rate-Limit Fallback Behavior:** Transient `network_failure` errors may retry with exponential backoff, whereas HTTP 429 `rate_limit_exceeded` errors are **not** retried. When rate-limited, `PilgrimAgent` checks the pre-approved Top-20 FAQ cache first and returns a matching cached answer without making another LLM request; if no FAQ matches, it returns a safe temporary-unavailability message rather than inventing details.
 - Separates **`actual_llm_requests`** (real external API requests made at runtime) from the **CO3 planning assumption (`1.8` LLM requests/turn)** and simulation counts.
 - *Scope note:* `LLMGateway`'s rate counter enforces limits locally within a single process; distributed multi-container quota enforcement requires an external gateway or shared Redis token bucket.
 
