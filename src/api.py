@@ -800,6 +800,8 @@ def get_architecture_data() -> Dict[str, Any]:
     cap_df = build_capacity_comparison_df()
     normal = cap_df.iloc[0].to_dict()
     festival = cap_df.iloc[1].to_dict()
+    normal_raw_containers = normal["concurrent_turns"] / CONCURRENT_TURNS_PER_CONTAINER
+    festival_raw_containers = festival["concurrent_turns"] / CONCURRENT_TURNS_PER_CONTAINER
     fest_uncached = calculate_daily_llm_cost(FESTIVAL_DAY_CONVERSATIONS, faq_cache_hit_rate=0.0)
     fest_cached = calculate_daily_llm_cost(
         FESTIVAL_DAY_CONVERSATIONS, faq_cache_hit_rate=TOP_20_FAQ_SHARE
@@ -831,7 +833,7 @@ def get_architecture_data() -> Dict[str, Any]:
             {"metric": "Peak-hour turns (x3)", "normal": f"{normal['total_peak_turns']:,}", "festival": f"{festival['total_peak_turns']:,}"},
             {"metric": "Turns / second", "normal": f"{int(normal['turns_per_second'])}", "festival": f"{int(festival['turns_per_second'])}"},
             {"metric": "Concurrent turns (x4s)", "normal": f"{int(normal['concurrent_turns'])}", "festival": f"{int(festival['concurrent_turns'])}"},
-            {"metric": "Containers before headroom (/40)", "normal": f"{int(normal['containers_without_headroom'])}", "festival": f"{int(festival['containers_without_headroom'])}"},
+            {"metric": "Containers before headroom (/40)", "normal": f"{normal_raw_containers:.1f}", "festival": f"{festival_raw_containers:.1f}"},
             {"metric": "Containers with 50% headroom", "normal": f"{int(normal['containers_with_headroom'])}", "festival": f"{int(festival['containers_with_headroom'])}"},
             {"metric": "LLM requests / minute", "normal": f"{int(normal['llm_requests_per_minute']):,}", "festival": f"{int(festival['llm_requests_per_minute']):,}"},
         ],
@@ -904,18 +906,66 @@ def _parse_webhook_body(raw_json: Dict[str, Any]) -> WebhookPayload:
         ) from exc
 
 
+def _get_webhook_mode() -> str:
+    """Return explicit webhook security mode ('production' or 'demo')."""
+    raw_mode = (
+        os.getenv("WHATSAPP_WEBHOOK_MODE") or os.getenv("APP_ENV") or "demo"
+    ).strip().lower()
+    if raw_mode in {"production", "prod"}:
+        return "production"
+    if raw_mode in {"demo", "development", "dev", "local", "test"}:
+        return "demo"
+    raise HTTPException(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        detail=f"Unsupported WHATSAPP_WEBHOOK_MODE/APP_ENV value: {raw_mode}",
+    )
+
+
+def _verify_webhook_signature(
+    raw_bytes: bytes,
+    sig_header: Optional[str],
+    webhook_mode: str,
+) -> bool:
+    """Verify HMAC SHA-256 webhook signatures cleanly in production and demo modes."""
+    app_secret = (os.getenv("WHATSAPP_APP_SECRET") or "").strip()
+
+    if webhook_mode == "production" and not app_secret:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="WHATSAPP_APP_SECRET is required in production mode.",
+        )
+
+    if not app_secret:
+        # Explicit local academic demo mode only when WHATSAPP_APP_SECRET is unset
+        return False
+
+    if not sig_header or not sig_header.strip():
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Missing X-Hub-Signature-256 header.",
+        )
+
+    expected = "sha256=" + hmac.new(
+        app_secret.encode("utf-8"), raw_bytes, hashlib.sha256
+    ).hexdigest()
+    if not hmac.compare_digest(sig_header.strip(), expected):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Invalid X-Hub-Signature-256 signature.",
+        )
+    return True
+
+
 @app.post("/webhook")
 async def receive_whatsapp_webhook(request: Request) -> Dict[str, Any]:
     """Queue-backed WhatsApp webhook endpoint (asyncio.PriorityQueue + optional Cloud API delivery)."""
     raw_bytes = await request.body()
-    app_secret = (os.getenv("WHATSAPP_APP_SECRET") or "").strip()
-    sig_verified = False
-    if app_secret:
-        sig_header = request.headers.get("X-Hub-Signature-256", "")
-        expected = "sha256=" + hmac.new(app_secret.encode("utf-8"), raw_bytes, hashlib.sha256).hexdigest()
-        if not hmac.compare_digest(sig_header, expected):
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid X-Hub-Signature-256.")
-        sig_verified = True
+    webhook_mode = _get_webhook_mode()
+    sig_verified = _verify_webhook_signature(
+        raw_bytes=raw_bytes,
+        sig_header=request.headers.get("X-Hub-Signature-256"),
+        webhook_mode=webhook_mode,
+    )
 
     try:
         raw_json = json.loads(raw_bytes.decode("utf-8"))
@@ -930,6 +980,7 @@ async def receive_whatsapp_webhook(request: Request) -> Dict[str, Any]:
         state.webhook_metrics["deduplicated"] += 1
         return {
             "status": "duplicate_ignored",
+            "webhook_mode": webhook_mode,
             "simulated_whatsapp_endpoint": not _whatsapp_cloud_configured(),
             "whatsapp_cloud_configured": _whatsapp_cloud_configured(),
             "signature_verified": sig_verified,
@@ -952,6 +1003,7 @@ async def receive_whatsapp_webhook(request: Request) -> Dict[str, Any]:
 
     return {
         "status": "processed",
+        "webhook_mode": webhook_mode,
         "queued_via": "asyncio.PriorityQueue",
         "queue_priority": "EMERGENCY (P1)" if priority == 1 else "NORMAL (P2)",
         "simulated_whatsapp_endpoint": not _whatsapp_cloud_configured(),
