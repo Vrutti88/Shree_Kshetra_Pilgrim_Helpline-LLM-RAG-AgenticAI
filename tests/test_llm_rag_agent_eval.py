@@ -5,6 +5,7 @@ from __future__ import annotations
 from contextlib import nullcontext
 import os
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -190,7 +191,8 @@ def run_retrieval_evaluation(rag: TempleRAGEngine, k: int = 3) -> Dict[str, Any]
 def run_agent_workflow_evaluation(live_gemini: bool = False) -> Dict[str, Any]:
     """Run all 12 Agentic AI workflow evaluation scenarios plus follow-up & safety accuracy metrics."""
     env_ctx = nullcontext() if live_gemini else patch.dict(os.environ, {"GEMINI_API_KEY": ""})
-    agent = PilgrimAgent(DATA_DIR, use_faq_cache=True)
+    tmp_dir = tempfile.TemporaryDirectory()
+    agent = PilgrimAgent(DATA_DIR, use_faq_cache=True, state_db_path=Path(tmp_dir.name) / "eval_state.db")
 
     with env_ctx:
         agent.handle_message("eval_u_followup", "What are today's darshan timings?", bypass_cache=True)
@@ -286,6 +288,7 @@ def run_agent_workflow_evaluation(live_gemini: bool = False) -> Dict[str, Any]:
                     "llm_status": res.llm_status,
                 }
             )
+    tmp_dir.cleanup()
 
     return {
         "mode": "live_gemini" if live_gemini else "deterministic_offline",
@@ -603,8 +606,8 @@ class TestConversationMemoryAndFollowups(unittest.TestCase):
     """Category E: Multi-turn follow-up resolution, topic switching, ambiguity, and session isolation."""
 
     def test_conversations_a_b_c_d_and_multi_topic_ambiguity(self) -> None:
-        with patch.dict(os.environ, {"GEMINI_API_KEY": ""}):
-            agent = PilgrimAgent(DATA_DIR, use_faq_cache=False)
+        with tempfile.TemporaryDirectory() as tmpdir, patch.dict(os.environ, {"GEMINI_API_KEY": ""}):
+            agent = PilgrimAgent(DATA_DIR, use_faq_cache=False, state_db_path=Path(tmpdir) / "mem.db")
 
             # Conv A: Darshan -> What about tomorrow?
             a1 = agent.handle_message("conv_a", "What are today's darshan timings?")
@@ -644,13 +647,14 @@ class TestConversationMemoryAndFollowups(unittest.TestCase):
             self.assertIsNone(r_other.resolved_query)
 
     def test_unverified_turns_excluded_from_trusted_history(self) -> None:
-        store = ConversationStateStore()
-        store.append_turn("u_iso", "user", "Do you offer 24-hour free helicopter rides?", verified=False, topic="out_of_scope")
-        store.append_turn("u_iso", "assistant", "Sorry, cannot verify that.", verified=False, topic="out_of_scope")
-        store.append_turn("u_iso", "user", "When is Kakad Aarti?", verified=True, topic="darshan_timings")
-        trusted = store.get_trusted_history("u_iso")
-        self.assertEqual(len(trusted), 1)
-        self.assertEqual(trusted[0]["content"], "When is Kakad Aarti?")
+        with tempfile.TemporaryDirectory() as tmpdir:
+            store = ConversationStateStore(db_path=Path(tmpdir) / "trusted.db")
+            store.append_turn("u_iso", "user", "Do you offer 24-hour free helicopter rides?", verified=False, topic="out_of_scope")
+            store.append_turn("u_iso", "assistant", "Sorry, cannot verify that.", verified=False, topic="out_of_scope")
+            store.append_turn("u_iso", "user", "When is Kakad Aarti?", verified=True, topic="darshan_timings")
+            trusted = store.get_trusted_history("u_iso")
+            self.assertEqual(len(trusted), 1)
+            self.assertEqual(trusted[0]["content"], "When is Kakad Aarti?")
 
 
 # ---------------------------------------------------------------------------

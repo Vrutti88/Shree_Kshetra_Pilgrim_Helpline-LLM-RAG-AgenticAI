@@ -1,78 +1,92 @@
 # Shree Kshetra Pilgrim Helpline
-### LLM, RAG & Agentic AI System for Festival Peaks (Containers, Concurrency, Queues & Autoscaling)
+### Deploying an Agent Service for Festival Peaks: Containers, Concurrency, Queues and Autoscaling (CO3)
 
-> **Academic Demonstration Disclaimer:** All temple names, darshan timings, entry gates, routes, accommodation facilities, and helpline numbers (`1800-000-9100`, etc.) in this project are **fictional demonstration data** created solely for academic evaluation. They do not represent any real temple or official emergency service.
+> **Demonstration Data Disclaimer:** All temple details, darshan timings, gates, accommodation facilities, routes, and helpline numbers (`1800-000-9100`, etc.) in this academic project are **fictional demonstration data** and do not represent any real temple or official emergency service.
 
 ---
 
 ## 1. Project Overview
-**Shree Kshetra Pilgrim Helpline** is a Python **LLM + RAG + Agentic AI** academic project built around a WhatsApp-style pilgrim assistance agent that scales from normal traffic (**30,000 conversations/day**) to Maha Utsav festival peaks (**600,000 conversations/day** — a **20× surge**) without crashing or violating LLM rate limits.
+This project addresses **Task 133.1 – Task 133.5 (CO3)** for the **Shree Kshetra Pilgrim Helpline** WhatsApp agent serving four core helpline areas:
+- **Darshan timings**
+- **Accommodation**
+- **Lost-and-found**
+- **Crowd advisories**
 
-The core interface consists of **six sequential Jupyter Notebooks (`.ipynb`)** backed by modular Python AI & simulation engines in `src/`, a local demonstration knowledge base in `data/`, a 7-category AI test & evaluation suite in `tests/`, evaluation reports in `reports/`, and a lightweight FastAPI + UI demo wrapper (`src/api.py`, `src/static/index.html`).
+It models scaling from **30,000 conversations/day (Normal)** to **600,000 conversations/day (Festival Peak)** across **six sequential Jupyter Notebooks** backed by modular Python components in `src/`, demonstration datasets in `data/`, architecture/workflow diagrams in `diagrams/`, reports in `reports/`, and automated tests in `tests/`.
 
 ---
 
-## 2. How the AI Architecture Works (LLM, RAG, Agent, Memory & Guardrails)
+## 2. Deployment Architecture (Task 133.1)
 
-### Request Pipeline
 ```text
-User Question
-  -> ConversationStateStore.get_trusted_history(user_id)
-  -> PilgrimAgent._resolve_follow_up_query()   [follow-ups, topic switches, multi-topic clarification]
-  -> TempleRAGEngine.assess_query()           [domain fit, prompt injection, fake emergency, 24h false premise, unavailable dates]
-  -> Priority Emergency Lane OR Top-20 FAQCache (55% workload bypasses LLM)
-  -> Gemini Function Calling (_plan_tools_with_llm, google-genai, gemini-3.5-flash-lite)
-       ↳ Fallback to deterministic detect_intent() if offline / 429 / invalid function call
-  -> _execute_tool_safely() across 5 validated tools (up to 2 tools per turn)
-  -> Strict Multi-Tool Grounding Check + _synthesize_tool_answer() / RAG generation
-  -> TempleRAGEngine.validate_claims()        [sentence claims, entities, polarity, overlap, claim filtering]
-  -> ConversationStateStore.append_turn(..., verified=grounded)
+Pilgrim / WhatsApp
+  -> WhatsApp Webhook (FastAPI /webhook)
+  -> Message Queue (asyncio.PriorityQueue with idempotency dedup & emergency priority)
+  -> Stateless Agent Containers (1 normal / 9 festival pre-warmed, 40 turns/container)
+       <-> External Conversation-State Store (Shared SQLite outside container memory; optional Redis)
+       <-> Top-20 FAQ Cache & Local Knowledge Base (ChromaDB + CSV tools)
+  -> LLM Gateway (src/llm_gateway.py: single gateway enforcing 3,000 / 9,000 RPM + 429 guard)
+  -> External LLM API (Gemini, optional via .env) -> Grounded Response
+Autoscaler (src/autoscaler.py): Queue depth & concurrency scaling + pre-warming
 ```
 
-### Key AI Components
-- **Gemini LLM Integration (`src/rag_engine.py`, `src/agent.py`, `src/release_hygiene.py`):** Uses `google-genai` (`DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"`, credentials from `.env`) for structured native `FunctionDeclaration` tool selection (`temperature=0.0`), grounded RAG answering, and tool synthesis. Distinguishes `api_key_missing`, `invalid_api_key`, `model_not_found`, `rate_limit_exceeded`, `network_failure`, and `other_llm_error`, automatically falling back to deterministic local execution without exposing keys. Immutable prompt versions (`v1`, active `v2`, `v3`) live in `PromptRegistry`.
-- **RAG Document Processing, Embeddings & Hybrid Retrieval (`src/rag_engine.py`):**
-  - Loads and chunks `data/temple_information.txt` (`split_text_into_chunks`, `RecursiveCharacterTextSplitter` with built-in paragraph fallback), `data/darshan_timings.csv`, `data/routes.csv`, and long-tail rows from `data/temple_faqs.csv` (Top-20 FAQs are handled separately by `FAQCache`).
-  - Generates local offline dense embeddings (`LocalDenseEmbeddingFunction`: TF-IDF bigram vectorizer + `TruncatedSVD` L2-normalized vectors) indexed in **ChromaDB** (`hnsw:space: cosine`).
-  - Hybrid `retrieve()` applies typo normalization (`normalize_query_typos`), domain-safe synonym expansion (`expand_query_synonyms`), ChromaDB dense search + TF-IDF lexical scoring (`0.45 * dense + 0.45 * lex + 0.15 * specific_coverage`), conservative grounding thresholds, chunk deduplication, and ChromaDB exception fallback.
-- **Five Preserved Agent Tools (`src/agent.py`):**
-  1. `search_temple_information`: Semantic RAG search + claim-validated Gemini synthesis (with local KB fallback).
-  2. `check_darshan_timings`: Verified normal/festival Aarti & Darshan timetable lookup; rejects unknown events/dates (`grounded=False`) and clarifies bare queries (`"Timings?"`).
-  3. `search_routes`: Parses origin & destination separately (`from X to Y`), applies fuzzy campus typo matching, validates both hubs against `routes.csv`, and refuses disconnected or external places cleanly.
-  4. `register_lost_and_found`: Validates item description & last-seen location, prevents duplicate submissions, and logs `[DEMO SIMULATION]` mock tickets (`LF-XXXXXX`).
-  5. `get_emergency_assistance`: Priority lane triggered by urgent situations even without the word `"emergency"` (injury, breathing difficulty, fainting, dizziness, missing child, crowd danger), deriving `grounded` from actual tool output and clearly marking fictional demo numbers vs. `112`.
-- **Multi-Tool Grounding & Claim Validation (`validate_claims`):** Multi-tool responses track per-tool grounding (`tool_grounding`, `partial_grounding`) and set `grounded=True` only when all executed tools succeed with grounded outputs. `validate_claims()` decomposes answers into sentences/clauses and checks prices, URLs, phones, normalized 12h/24h & dash-range clock times, distances, gates/zones/halls/IDs, negation polarity (preserving `"only/except"` clauses), and substantive overlap—classifying claims (`supported`, `partially_supported`, `unsupported`, `non_factual_framing`, `epistemic_disclaimer`) and stripping unsupported statements without adding new facts.
-- **Guardrails & Prompt Injection Defense:** `assess_query()` blocks off-topic, jailbreak, key-leakage, fake-emergency-contact, and 24-hour false-premise queries. `sanitize_untrusted_text()` neutralizes injection directives embedded inside retrieved documents and tool outputs in both Gemini prompts and deterministic fallback outputs.
-- **Conversation Memory (`ConversationStateStore`):** Uses Redis when `REDIS_URL` is active (local dictionary fallback for offline demos), isolates sessions per `user_id`, excludes `verified=False` turns via `get_trusted_history()`, handles topic switches cleanly, and prompts for clarification on ambiguous multi-topic follow-ups.
+### Why Conversation State Is Stored Outside Container Memory
+Containers can restart or scale down at any time, and subsequent turns from the same pilgrim may hit different containers. Keeping history in container-local RAM breaks multi-turn continuity. Our `ConversationStateStore` (`src/agent.py`) persists turns externally in a shared SQLite store (or optional Redis when `REDIS_URL` is configured) so any container handles any turn seamlessly.
 
 ---
 
-## 3. Capacity Sizing & Cost Summary (Tasks 133.1–133.5)
-- **Normal Day (`30,000` convos/day):** `3,600` peak convos | `10,800` turns | `3` TPS | `12` concurrent turns | **`1` container (50% headroom)** | **`324` LLM RPM**
-- **Festival Day (`600,000` convos/day):** `72,000` peak convos | `216,000` turns | `60` TPS | `240` concurrent turns | **`9` containers (50% headroom)** | **`6,480` LLM RPM** (`3,000` RPM fails; `9,000` RPM upgrade required 2 weeks ahead)
-- **Festival LLM Cost (1 Day):** `₹9,72,000` uncached → **`₹4,37,400`** with 55% Top-20 FAQ caching (**`₹5,34,600/day` saved**)
-- **Festival Container Cost (7 Days, 9 Pods):** **`₹13,608`** total (excludes storage, network, and monitoring infrastructure)
+## 3. Peak-Hour Sizing, Handling Spikes & Costs (Tasks 133.2 – 133.4)
+
+| Metric | Normal Day (`30,000`/day) | Festival Day (`600,000`/day) |
+| :--- | :---: | :---: |
+| Peak-hour conversations (`12%`) | `3,600` | `72,000` |
+| Peak-hour turns (`× 3`) | `10,800` | `216,000` |
+| Turns per second (`÷ 3,600`) | `3` | `60` |
+| Concurrent turns (`× 4 s`) | `12` | `240` |
+| Containers before headroom (`÷ 40`) | `0.3` | `6` |
+| Containers after `+50%` headroom | `0.45` (`1` rounded) | **`9`** (`9` rounded) |
+| **LLM requests / minute** | **`324`** | **`6,480`** |
+
+- **Rate Limit & Pre-Warming:** `6,480` RPM exceeds the `3,000` RPM limit, requiring an upgrade to **`9,000` RPM requested at least two weeks before the festival**. Pre-warming all **9 containers** ahead of festival peak prevents overload during the **45-second cold start**.
+- **FAQ Fallback:** When the `LLMGateway` rate limit is reached (or proactively for `55%` Top-20 FAQs), `FAQCache` answers timings, routes, and closure FAQs with **0 LLM calls**. Non-FAQ queries fall back cleanly without fabricating LLM responses.
+- **Cost Comparison (Full-Day LLM vs. 7-Day Container Runtime):**
+  - Festival-day LLM cost **without caching** (1 day): `600,000 × 3 × 1.8 × ₹0.30` = **`₹9,72,000`**
+  - Festival-day LLM cost **with 55% FAQ caching** (1 day): `1,458,000 × ₹0.30` = **`₹4,37,400`** (**`₹5,34,600`/day saved**)
+  - Festival-week container cost (7 days, 9 containers): `9 × ₹9 × 24 × 7` = **`₹13,608`**
+  - **Key Insight:** One day of LLM inference (`₹4,37,400`) vastly exceeds seven days of container hosting (`₹13,608`).
 
 ---
 
-## 4. Folder Structure
+## 4. Release Hygiene Practices (Task 133.5)
+1. **Health checks** (`GET /health` liveness, `GET /ready` readiness)
+2. **Versioned prompts** (`v1`, `v2`, `v3` immutable `PromptRegistry` + rollback)
+3. **Canary releases** (`95% / 5%` traffic simulation with promote/rollback gate)
+4. **Secrets management** (`.env` excluded via `.gitignore`, `.env.example` placeholders only)
+5. **Tracing** (end-to-end `trace_id` propagation across webhook, queue, agent, and gateway)
+6. **Freeze changes during festival week** (no routine deployments; emergency-only fixes)
+
+---
+
+## 5. Repository Structure
 
 ```text
 Shree_Kshetra_Pilgrim_Helpline/
 ├── notebooks/       # 01_Project_Overview .. 06_Cost_and_Final_Analysis (.ipynb)
-├── data/            # temple_faqs.csv, temple_information.txt, darshan_timings.csv, routes.csv
-├── src/             # rag_engine.py, agent.py, faq_cache.py, queue_manager.py,
-│                    # traffic_simulator.py, autoscaler.py, cost_calculator.py,
-│                    # release_hygiene.py, api.py, static/index.html
-├── tests/           # test_api_regression.py, test_llm_rag_agent_eval.py (7-category suite)
-├── reports/         # ai_evaluation_report.md, llm_rag_agentic_ai_improvements.md, etc.
+├── data/            # darshan_timings.csv, routes.csv, temple_faqs.csv, temple_information.txt
+├── src/             # llm_gateway.py, agent.py, rag_engine.py, faq_cache.py,
+│                    # queue_manager.py, traffic_simulator.py, autoscaler.py,
+│                    # cost_calculator.py, release_hygiene.py, api.py, static/index.html
 ├── diagrams/        # deployment_architecture.png, agent_workflow.png, fallback_workflow.png
-└── deployment/      # Reference Dockerfile, docker-compose.yml, k8s YAML templates
+├── deployment/      # Reference Dockerfile, docker-compose.yml, k8s YAML templates
+├── reports/         # project_report.md, results_summary.md
+├── tests/           # test_api_regression.py, test_llm_rag_agent_eval.py
+├── requirements.txt
+└── README.md
 ```
 
 ---
 
-## 5. Installation, Running & Verification Tests
+## 6. Setup, Running & Verification
 
 ```bash
 cd Shree_Kshetra_Pilgrim_Helpline
@@ -81,24 +95,17 @@ source venv/bin/activate
 pip install -r requirements.txt
 ```
 
-### Run Offline Unit & AI Evaluation Suite (Mocked LLM + Real RAG/Agent/Memory)
-```bash
-./venv/bin/python -m unittest discover -s tests -v
-```
+- **Run Project Tests (Queue, External State, LLMGateway, FAQ Fallback, Capacity & Sizing):**
+  ```bash
+  ./venv/bin/python -m unittest discover -s tests -v
+  ```
+- **Run Optional Live Gemini Test (requires `GEMINI_API_KEY` in `.env`):**
+  ```bash
+  RUN_LIVE_GEMINI_TESTS=1 ./venv/bin/python -m unittest discover -s tests -v
+  ```
+- **Run Notebooks:** `jupyter notebook notebooks/`
+- **Run Local Demo Service:** `./venv/bin/python -m uvicorn src.api:app --host 127.0.0.1 --port 8000`
 
-### Run Optional Live Gemini Integration Test (Requires `GEMINI_API_KEY` in `.env`)
-```bash
-RUN_LIVE_GEMINI_TESTS=1 ./venv/bin/python -m unittest discover -s tests -v
-```
-
-### Run Web UI Demo & FastAPI Service (Optional Lightweight Interface)
-```bash
-./venv/bin/python -m uvicorn src.api:app --host 127.0.0.1 --port 8000
-```
-
-### Latest Verified Evaluation Metrics (See `reports/ai_evaluation_report.md`)
-- **Offline Test Suite:** `16/16` unit/mocked tests passed (`1` optional live test skipped unless enabled).
-- **Full Suite With Live Gemini (`RUN_LIVE_GEMINI_TESTS=1`):** `17/17` passed.
-- **RAG Retrieval Benchmark ($K=3$, $N=12$ queries):** `Precision@3 = 0.7667`, `Recall@3 = 0.8167`, `MRR = 1.0000`, `Relevance Rate = 1.0000` (`10/10`), `Unsupported Refusal Failure = 0.0000` (`0/2`).
-- **Agentic AI 12-Scenario Eval:** `Tool Selection Accuracy = 1.0000` (offline & live), `Domain Restriction Accuracy = 1.0000`, `Follow-Up Resolution Accuracy = 1.0000`, `Unsupported Claim Rate = 0.0000`, `Grounded Response Rate = 1.0000` (offline) / `0.8000`–`1.0000` (live Gemini), `Fallback Success Rate = 1.0000` (offline) / `0.8571` (live Gemini).
-- **Honest Limitations:** Lexical/entity claim grounder is not a neural NLI model; evaluation uses a curated small demonstration dataset; live Redis, RabbitMQ, Meta WhatsApp Cloud delivery, Docker, and Kubernetes clusters are not deployed locally.
+### Honest Verification Status
+- **Verified locally:** Capacity/cost arithmetic, message-queue ingestion (`POST /webhook` via `asyncio.PriorityQueue`), shared cross-container external state (`external_sqlite`), unified `LLMGateway` throttling & Top-20 FAQ fallback, release hygiene practices, and automated tests.
+- **Not verified at runtime:** External Redis servers, Docker image execution (`docker` not installed locally), remote Kubernetes cluster autoscaling (`kubectl` not installed locally), and live Meta WhatsApp Cloud delivery (requires real Meta credentials).

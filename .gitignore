@@ -13,9 +13,11 @@ env/
 # Jupyter Checkpoints
 .ipynb_checkpoints/
 
-# Local Vector DB / Cache Artifacts
+# Local Vector DB / State & Cache Artifacts
 chroma_db/
+data/.runtime_state/
 *.sqlite3
+*.db
 
 # OS & IDE
 .DS_Store

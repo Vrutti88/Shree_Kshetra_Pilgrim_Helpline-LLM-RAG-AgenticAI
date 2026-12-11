@@ -7,18 +7,20 @@ import json
 import logging
 import os
 import re
+import sqlite3
 import uuid
+from contextlib import closing
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import pandas as pd
 
 from src.faq_cache import FAQCache
+from src.llm_gateway import LLMGateway, classify_gemini_error
 from src.rag_engine import (
     TempleRAGEngine,
-    classify_gemini_error,
     normalize_query_typos,
     sanitize_untrusted_text,
 )
@@ -36,14 +38,23 @@ ALLOWED_TOOLS = {
 
 
 class ConversationStateStore:
-    """Stores multi-turn pilgrim conversation state externally in Redis (local dict fallback for offline demos)."""
+    """Stores multi-turn pilgrim conversation state externally (Redis when configured, shared SQLite otherwise)."""
 
-    def __init__(self, redis_url: Optional[str] = None, max_turns: int = 20) -> None:
+    def __init__(
+        self,
+        redis_url: Optional[str] = None,
+        max_turns: int = 20,
+        db_path: Optional[str | Path] = None,
+    ) -> None:
         self.redis_url = redis_url or os.getenv("REDIS_URL")
         self.max_turns = max_turns
         self.redis_client = None
-        self._memory: Dict[str, List[Dict[str, Any]]] = {}
-        self.backend_mode = "local_dict"
+
+        default_db = Path(__file__).resolve().parent.parent / "data" / ".runtime_state" / "conversation_state.db"
+        self.db_path = Path(db_path or os.getenv("STATE_DB_PATH") or default_db)
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self.backend_mode = "external_sqlite"
+        self._init_sqlite()
 
         if self.redis_url:
             try:
@@ -56,6 +67,16 @@ class ConversationStateStore:
             except Exception:
                 self.redis_client = None
 
+    def _init_sqlite(self) -> None:
+        with closing(sqlite3.connect(self.db_path, timeout=5.0)) as conn:
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS conversations ("
+                "user_id TEXT PRIMARY KEY, "
+                "history_json TEXT NOT NULL, "
+                "updated_at TEXT NOT NULL)"
+            )
+            conn.commit()
+
     def get_history(self, user_id: str) -> List[Dict[str, Any]]:
         if self.redis_client is not None:
             try:
@@ -64,7 +85,14 @@ class ConversationStateStore:
                     return json.loads(raw)
             except Exception:
                 pass
-        return list(self._memory.get(user_id, []))
+        with closing(sqlite3.connect(self.db_path, timeout=5.0)) as conn:
+            row = conn.execute(
+                "SELECT history_json FROM conversations WHERE user_id = ?",
+                (user_id,),
+            ).fetchone()
+        if row and row[0]:
+            return json.loads(row[0])
+        return []
 
     def get_trusted_history(self, user_id: str) -> List[Dict[str, Any]]:
         """Return prior turns excluding unverified/refused assistant claims so uncertain info isn't treated as fact."""
@@ -99,16 +127,26 @@ class ConversationStateStore:
             entry["topic"] = topic
         history.append(entry)
         history = history[-self.max_turns :]
-        self._memory[user_id] = history
+        payload = json.dumps(history)
+        now_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        with closing(sqlite3.connect(self.db_path, timeout=5.0)) as conn:
+            conn.execute(
+                "INSERT INTO conversations (user_id, history_json, updated_at) VALUES (?, ?, ?) "
+                "ON CONFLICT(user_id) DO UPDATE SET history_json = excluded.history_json, updated_at = excluded.updated_at",
+                (user_id, payload, now_utc),
+            )
+            conn.commit()
         if self.redis_client is not None:
             try:
-                self.redis_client.set(f"conv:{user_id}", json.dumps(history))
+                self.redis_client.set(f"conv:{user_id}", payload)
             except Exception:
                 pass
 
     def clear_history(self, user_id: str) -> None:
         """Clear stored conversation history for a user session."""
-        self._memory.pop(user_id, None)
+        with closing(sqlite3.connect(self.db_path, timeout=5.0)) as conn:
+            conn.execute("DELETE FROM conversations WHERE user_id = ?", (user_id,))
+            conn.commit()
         if self.redis_client is not None:
             try:
                 self.redis_client.delete(f"conv:{user_id}")
@@ -145,11 +183,18 @@ class AgentResponse:
 class PilgrimAgent:
     """LLM-planned, RAG-grounded Agentic AI assistant for Shree Kshetra Pilgrim Helpline."""
 
-    def __init__(self, data_dir: str | Path, use_faq_cache: bool = True) -> None:
+    def __init__(
+        self,
+        data_dir: str | Path,
+        use_faq_cache: bool = True,
+        llm_gateway: Optional[LLMGateway] = None,
+        state_db_path: Optional[str | Path] = None,
+    ) -> None:
         self.data_dir = Path(data_dir)
-        self.rag = TempleRAGEngine(self.data_dir)
+        self.llm_gateway = llm_gateway or LLMGateway()
+        self.rag = TempleRAGEngine(self.data_dir, llm_gateway=self.llm_gateway)
         self.faq_cache = FAQCache(self.data_dir / "temple_faqs.csv") if use_faq_cache else None
-        self.state_store = ConversationStateStore()
+        self.state_store = ConversationStateStore(db_path=state_db_path)
         self.prompt_registry = PromptRegistry()
 
         self.timings_df = pd.read_csv(self.data_dir / "darshan_timings.csv")
@@ -872,16 +917,14 @@ class PilgrimAgent:
         trusted_history: List[Dict[str, Any]],
         client_override: Any = None,
     ) -> Optional[Dict[str, Any]]:
-        """Use Gemini native function calling to choose 1-2 validated tools and extract arguments."""
+        """Use Gemini native function calling routed through LLMGateway to choose 1-2 validated tools."""
         api_key = (os.getenv("GEMINI_API_KEY") or "").strip()
         if not api_key and client_override is None:
             return None
 
         try:
-            from google import genai  # type: ignore
             from google.genai import types  # type: ignore
 
-            client = client_override or genai.Client(api_key=api_key)
             declarations = [
                 types.FunctionDeclaration(
                     name="check_darshan_timings",
@@ -951,10 +994,12 @@ class PilgrimAgent:
                 tools=[types.Tool(function_declarations=declarations)],
                 temperature=0.0,
             )
-            resp = client.models.generate_content(
-                model=self.rag.gemini_model,
+            # All LLM requests pass through the centralized logical LLMGateway
+            resp = self.llm_gateway.generate_content(
                 contents=planner_prompt,
                 config=cfg,
+                model=self.rag.gemini_model,
+                client_override=client_override,
             )
 
             candidates = getattr(resp, "candidates", None) or []
@@ -977,8 +1022,7 @@ class PilgrimAgent:
                 elif getattr(p, "text", None):
                     text_parts.append(str(p.text).strip())
 
-            # Update LLM health since API call succeeded
-            self.rag.last_llm_status.update({"status": "ok", "available": True, "last_error": None})
+            self.rag.last_llm_status.update(self.llm_gateway.last_status)
             return {
                 "function_calls": fn_calls[:2],
                 "rejected_calls": rejected_calls,
@@ -987,7 +1031,7 @@ class PilgrimAgent:
         except Exception as exc:
             err_code, safe_msg = classify_gemini_error(exc)
             logger.warning("Gemini tool planner fallback [%s]: %s", err_code, safe_msg)
-            self.rag.last_llm_status.update({"status": err_code, "available": False, "last_error": safe_msg})
+            self.rag.last_llm_status.update(self.llm_gateway.last_status)
             return None
 
     def _synthesize_tool_answer(
@@ -997,15 +1041,12 @@ class PilgrimAgent:
         trusted_history: List[Dict[str, Any]],
         client_override: Any = None,
     ) -> Dict[str, Any]:
-        """Interpret structured tool output into natural language via Gemini with claim-level validation."""
+        """Interpret structured tool output into natural language via LLMGateway with claim-level validation."""
         api_key = (os.getenv("GEMINI_API_KEY") or "").strip()
         if not api_key and client_override is None:
             return {"answer": combined_tool_text, "used_external_llm": False, "llm_status": "api_key_missing"}
 
         try:
-            from google import genai  # type: ignore
-
-            client = client_override or genai.Client(api_key=api_key)
             hist_str = "\n".join(f"{m['role'].upper()}: {m['content']}" for m in trusted_history[-4:])
             safe_tool_text = sanitize_untrusted_text(combined_tool_text, max_chars=2600)
             synth_prompt = (
@@ -1018,7 +1059,13 @@ class PilgrimAgent:
                 f"<tool_output>\n{safe_tool_text}\n</tool_output>\n\n"
                 f"Pilgrim Question: {query}"
             )
-            resp = client.models.generate_content(model=self.rag.gemini_model, contents=synth_prompt)
+            # Route all tool answer synthesis strictly through the logical LLMGateway
+            resp = self.llm_gateway.generate_content(
+                contents=synth_prompt,
+                model=self.rag.gemini_model,
+                client_override=client_override,
+            )
+            self.rag.last_llm_status.update(self.llm_gateway.last_status)
             raw_text = (getattr(resp, "text", None) or "").strip()
             if not raw_text:
                 return {"answer": combined_tool_text, "used_external_llm": False, "llm_status": "other_llm_error"}
@@ -1189,11 +1236,12 @@ class PilgrimAgent:
                 }],
             )
 
-        # Top-20 FAQ Cache check (skipped for emergencies, active lost reports, resolved follow-ups, or bypass_cache)
+        # Top-20 FAQ Cache check (proactive cache OR explicit rate-limit fallback without LLM call)
+        gateway_limited = self.llm_gateway.is_rate_limited()
         is_active_lost = (fallback_intent == "lost_and_found") and not effective_query.lower().strip().startswith(
             ("where", "how", "what", "when")
         )
-        if self.faq_cache is not None and not bypass_cache and not is_active_lost and not was_resolved:
+        if self.faq_cache is not None and not is_active_lost and not was_resolved and (not bypass_cache or gateway_limited):
             cache_res = self.faq_cache.lookup(effective_query)
             if cache_res["hit"]:
                 self.state_store.append_turn(user_id, "user", query, verified=True, topic=fallback_intent)
@@ -1209,15 +1257,46 @@ class PilgrimAgent:
                     sources=[f"temple_faqs.csv ({cache_res['faq_id']})"],
                     grounded=True,
                     used_external_llm=False,
-                    llm_status="bypassed_by_cache",
+                    llm_status="rate_limit_fallback_cache" if gateway_limited else "bypassed_by_cache",
                     tools_called=[],
-                    planning_mode="faq_cache",
+                    planning_mode="rate_limit_faq_fallback" if gateway_limited else "faq_cache",
                 )
 
-        # LLM Function-Calling Planner (with clean deterministic keyword fallback)
-        planned = self._plan_tools_with_llm(effective_query, trusted_history, client_override=client_override)
+        # If Gateway rate limit is already exhausted, do NOT call Gemini planner; fall back safely
+        if gateway_limited:
+            planned = None
+        else:
+            planned = self._plan_tools_with_llm(effective_query, trusted_history, client_override=client_override)
+            # If planner call just triggered a rate limit, attempt FAQ cache fallback immediately
+            if (
+                planned is None
+                and self.llm_gateway.last_status.get("status") == "rate_limit_exceeded"
+                and self.faq_cache is not None
+                and not is_active_lost
+                and not was_resolved
+            ):
+                cache_res = self.faq_cache.lookup(effective_query)
+                if cache_res["hit"]:
+                    self.state_store.append_turn(user_id, "user", query, verified=True, topic=fallback_intent)
+                    self.state_store.append_turn(user_id, "assistant", cache_res["answer"], verified=True, topic=fallback_intent)
+                    return AgentResponse(
+                        user_id=user_id,
+                        query=query,
+                        intent=fallback_intent,
+                        tool_used=f"faq_cache ({cache_res['faq_id']})",
+                        answer=cache_res["answer"],
+                        cache_hit=True,
+                        llm_calls_made=0.0,
+                        sources=[f"temple_faqs.csv ({cache_res['faq_id']})"],
+                        grounded=True,
+                        used_external_llm=False,
+                        llm_status="rate_limit_fallback_cache",
+                        tools_called=[],
+                        planning_mode="rate_limit_faq_fallback",
+                    )
+
         llm_calls = 0.0
-        planning_mode = "keyword_fallback"
+        planning_mode = "rate_limit_fallback" if gateway_limited else "keyword_fallback"
         planned_calls: List[Dict[str, Any]] = []
 
         rejected_fn_calls: List[str] = []

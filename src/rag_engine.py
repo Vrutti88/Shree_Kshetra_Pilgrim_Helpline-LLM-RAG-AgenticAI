@@ -17,10 +17,15 @@ from sklearn.decomposition import TruncatedSVD
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.preprocessing import normalize
 
-logger = logging.getLogger(__name__)
+from src.llm_gateway import (
+    DEFAULT_GEMINI_MODEL,
+    GatewayRateLimitError,
+    LLMGateway,
+    classify_gemini_error,
+    sanitize_error_message,
+)
 
-# Single centralized Gemini model default verified against Google GenAI SDK
-DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
+logger = logging.getLogger(__name__)
 
 _STANDARD_STOPWORDS: Set[str] = {
     "what", "when", "where", "how", "who", "which", "why", "is", "are", "was", "were",
@@ -165,37 +170,8 @@ def _tokenize_normalized(text: str, drop_words: Set[str] | None = None) -> Set[s
 
 
 def _sanitize_error_message(msg: str) -> str:
-    """Redact accidental key strings and truncate error text for safe logging/API output."""
-    cleaned = re.sub(r"AIza[0-9A-Za-z_\-]{10,}", "[REDACTED_KEY]", str(msg))
-    cleaned = re.sub(r"(api[_-]?key=)[^\s&]+", r"\1[REDACTED]", cleaned, flags=re.IGNORECASE)
-    cleaned = re.sub(r"\s+", " ", cleaned).strip()
-    return cleaned[:240]
-
-
-def classify_gemini_error(exc: Exception) -> Tuple[str, str]:
-    """Categorize Gemini SDK/network exceptions into clear, auditable status codes."""
-    msg = _sanitize_error_message(str(exc))
-    low = msg.lower()
-    cls_name = type(exc).__name__.lower()
-
-    if any(
-        k in low
-        for k in ["api_key_invalid", "api key not valid", "unauthenticated", "permission_denied", "401 ", "403 "]
-    ):
-        return "invalid_api_key", f"Invalid or unauthorized Gemini API key ({type(exc).__name__})."
-    if any(
-        k in low
-        for k in ["404", "not_found", "is no longer available", "not found for api version", "model_not_found"]
-    ):
-        return "model_not_found", f"Configured Gemini model not found or deprecated ({type(exc).__name__}: {msg})."
-    if any(k in low for k in ["429", "resource_exhausted", "rate limit", "quota", "too many requests"]):
-        return "rate_limit_exceeded", f"Gemini API rate limit or quota exceeded ({type(exc).__name__})."
-    if isinstance(exc, (ConnectionError, TimeoutError, OSError)) or any(
-        k in cls_name or k in low
-        for k in ["timeout", "connect", "dns", "nameresolution", "network", "unreachable", "ssl", "remoteprotocol"]
-    ):
-        return "network_failure", f"Network failure while contacting Gemini API ({type(exc).__name__})."
-    return "other_llm_error", f"LLM call failed ({type(exc).__name__}: {msg})."
+    """Delegate error redaction to centralized LLM Gateway sanitizer."""
+    return sanitize_error_message(msg)
 
 
 def split_text_into_chunks(
@@ -298,25 +274,19 @@ class TempleRAGEngine:
         data_dir: str | Path,
         collection_name: str = "shree_kshetra_kb",
         gemini_model: Optional[str] = None,
+        llm_gateway: Optional[LLMGateway] = None,
     ) -> None:
         self.data_dir = Path(data_dir)
         self.collection_name = collection_name
-        self.gemini_model = gemini_model or os.getenv("GEMINI_MODEL") or DEFAULT_GEMINI_MODEL
+        self.llm_gateway = llm_gateway or LLMGateway(model=gemini_model)
+        self.gemini_model = gemini_model or self.llm_gateway.model
         self.documents: List[Dict[str, Any]] = []
         self.kb_vocab: Set[str] = set()
         self.embedding_mode = "local_tfidf_svd_dense"
         self.last_retrieval_note: Optional[str] = None
         self.last_grounding_report: Optional[Dict[str, Any]] = None
 
-        key_present = bool((os.getenv("GEMINI_API_KEY") or "").strip())
-        self.last_llm_status: Dict[str, Any] = {
-            "key_configured": key_present,
-            "model": self.gemini_model,
-            "status": "not_attempted" if key_present else "api_key_missing",
-            "available": None if key_present else False,
-            "last_error": None if key_present else "GEMINI_API_KEY is not set in environment.",
-            "last_checked_utc": None,
-        }
+        self.last_llm_status: Dict[str, Any] = dict(self.llm_gateway.last_status)
 
         self._load_and_chunk_documents()
         self.embedding_fn = LocalDenseEmbeddingFunction(
@@ -993,62 +963,9 @@ class TempleRAGEngine:
         return bool(report["is_valid"]), str(report["reason"])
 
     def check_llm_health(self, probe: bool = False) -> Dict[str, Any]:
-        """Report Gemini key configuration separately from verified live API availability."""
-        api_key = (os.getenv("GEMINI_API_KEY") or "").strip()
-        self.last_llm_status["key_configured"] = bool(api_key)
-        self.last_llm_status["model"] = self.gemini_model
-
-        if not api_key:
-            self.last_llm_status.update(
-                {
-                    "status": "api_key_missing",
-                    "available": False,
-                    "last_error": "GEMINI_API_KEY is not configured.",
-                    "last_checked_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                }
-            )
-            return dict(self.last_llm_status)
-
-        if not probe:
-            return dict(self.last_llm_status)
-
-        try:
-            from google import genai  # type: ignore
-
-            client = genai.Client(api_key=api_key)
-            resp = client.models.generate_content(
-                model=self.gemini_model,
-                contents="Reply with exactly OK",
-            )
-            if resp and getattr(resp, "text", None):
-                self.last_llm_status.update(
-                    {
-                        "status": "ok",
-                        "available": True,
-                        "last_error": None,
-                        "last_checked_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                    }
-                )
-            else:
-                self.last_llm_status.update(
-                    {
-                        "status": "other_llm_error",
-                        "available": False,
-                        "last_error": "Empty response returned from Gemini API.",
-                        "last_checked_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                    }
-                )
-        except Exception as exc:
-            err_code, safe_msg = classify_gemini_error(exc)
-            logger.warning("Gemini health probe failed [%s]: %s", err_code, safe_msg)
-            self.last_llm_status.update(
-                {
-                    "status": err_code,
-                    "available": False,
-                    "last_error": safe_msg,
-                    "last_checked_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                }
-            )
+        """Report Gemini key configuration separately from verified live API availability via LLMGateway."""
+        status_dict = self.llm_gateway.probe_health(probe=probe, model=self.gemini_model)
+        self.last_llm_status.update(status_dict)
         return dict(self.last_llm_status)
 
     def generate_grounded_answer(
@@ -1107,13 +1024,6 @@ class TempleRAGEngine:
 
         if api_key or client_override is not None:
             try:
-                if client_override is not None:
-                    client = client_override
-                else:
-                    from google import genai  # type: ignore
-
-                    client = genai.Client(api_key=api_key)
-
                 history_str = ""
                 if conversation_history:
                     history_str = "\n".join(
@@ -1126,7 +1036,12 @@ class TempleRAGEngine:
                     f"<verified_context>\n{context_text}\n</verified_context>\n\n"
                     f"Pilgrim Question: {query}"
                 )
-                resp = client.models.generate_content(model=self.gemini_model, contents=prompt)
+                # Route all LLM inference strictly through the centralized logical LLMGateway
+                resp = self.llm_gateway.generate_content(
+                    contents=prompt,
+                    model=self.gemini_model,
+                    client_override=client_override,
+                )
                 raw_text = (getattr(resp, "text", None) or "").strip()
                 if not raw_text:
                     raise RuntimeError("Empty response received from Gemini API.")
@@ -1134,17 +1049,7 @@ class TempleRAGEngine:
                 claim_report = self.validate_claims(raw_text, context_text)
                 is_valid = bool(claim_report["is_valid"])
                 val_reason = str(claim_report["reason"])
-                now_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-                self.last_llm_status.update(
-                    {
-                        "key_configured": bool(api_key),
-                        "model": self.gemini_model,
-                        "status": "ok",
-                        "available": True,
-                        "last_error": None,
-                        "last_checked_utc": now_utc,
-                    }
-                )
+                self.last_llm_status.update(self.llm_gateway.last_status)
 
                 if val_reason == "llm_indicated_unavailable":
                     return {
@@ -1200,21 +1105,12 @@ class TempleRAGEngine:
                         "context_passed": context_text,
                         "grounding_report": claim_report,
                     }
-            except Exception as exc:
+            except (GatewayRateLimitError, Exception) as exc:
                 err_code, safe_msg = classify_gemini_error(exc)
                 llm_status = err_code
                 llm_error = safe_msg
                 logger.warning("Gemini API fallback triggered [%s]: %s", err_code, safe_msg)
-                self.last_llm_status.update(
-                    {
-                        "key_configured": bool(api_key),
-                        "model": self.gemini_model,
-                        "status": err_code,
-                        "available": False,
-                        "last_error": safe_msg,
-                        "last_checked_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                    }
-                )
+                self.last_llm_status.update(self.llm_gateway.last_status)
         else:
             llm_error = "GEMINI_API_KEY is missing; using local grounded KB fallback."
             self.last_llm_status.update(

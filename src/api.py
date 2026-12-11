@@ -823,9 +823,9 @@ def get_architecture_data() -> Dict[str, Any]:
             "Response to WhatsApp",
         ],
         "external_state_rationale": [
-            "Containers scale horizontally from 1 to 9+ pods during festivals and can restart anytime.",
-            "If conversation history is kept inside a container's local RAM, another pod handling the next message loses that user's context.",
-            "Storing history externally in Redis lets any stateless container read/write conv:{user_id} seamlessly.",
+            "Agent containers scale from 1 to 9+ instances during festival peaks and can restart at any time.",
+            "If conversation history stays inside a single container's local memory, the next turn routed to another container loses context.",
+            "Using an external shared Conversation-State Store (SQLite file store locally, or optional Redis) lets any stateless container read/write session history seamlessly.",
         ],
         "sizing_table": [
             {"metric": "Conversations / day", "normal": "30,000", "festival": "600,000"},
