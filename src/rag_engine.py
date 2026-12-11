@@ -109,6 +109,13 @@ class TempleRAGEngine:
         "the Gate 2 Central Help Desk (Demo Helpline: 1800-000-9100)."
     )
 
+    RATE_LIMIT_UNAVAILABLE_MSG = (
+        "The external LLM service has reached its rate limit during peak traffic, and no "
+        "pre-approved Top-20 FAQ entry matched your question. Verified LLM generation is "
+        "temporarily unavailable—please try again shortly or contact Gate 2 Central Help Desk "
+        "(Demo Helpline: 1800-000-9100)."
+    )
+
     def __init__(
         self,
         data_dir: str | Path,
@@ -362,6 +369,21 @@ class TempleRAGEngine:
                 "llm_model": gw_res["model"],
                 "fallback_used": False,
                 "sources": sorted({r["source"] for r in retrieved}),
+                "retrieved_chunks": retrieved,
+            }
+
+        # On active rate-limit exhaustion, refuse safely rather than generating unverified output
+        if gw_res["llm_status"] == "rate_limit_exceeded":
+            return {
+                "answer": self.RATE_LIMIT_UNAVAILABLE_MSG,
+                "grounded": False,
+                "used_external_llm": False,
+                "actual_llm_requests": gw_res["actual_requests_made"],
+                "llm_status": "rate_limit_exceeded",
+                "llm_error": gw_res["llm_error"],
+                "llm_model": gw_res["model"],
+                "fallback_used": True,
+                "sources": [],
                 "retrieved_chunks": retrieved,
             }
 

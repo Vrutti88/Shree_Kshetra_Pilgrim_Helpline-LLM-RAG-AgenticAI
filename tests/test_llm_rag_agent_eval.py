@@ -55,7 +55,7 @@ class TestLLMGatewayAndErrorHandling(unittest.TestCase):
             rl_res = gw.generate("Test 429", client_override=RateLimitClient())
             self.assertFalse(rl_res["ok"])
             self.assertEqual(rl_res["llm_status"], "rate_limit_exceeded")
-            self.assertEqual(rl_res["actual_requests_made"], 2)  # 1 initial + 1 retry
+            self.assertEqual(rl_res["actual_requests_made"], 1)  # Must NOT repeatedly retry on HTTP 429
 
             class TimeoutClient:
                 class models:
@@ -156,6 +156,42 @@ class TestRAGPipelineAndAgentTools(unittest.TestCase):
                 hist = store2.get_history("pilgrim_persist")
                 self.assertEqual(len(hist), 2)
                 self.assertEqual(hist[0]["content"], "When is Kakad Aarti?")
+
+    def test_rate_limit_faq_fallback_and_non_faq_temporary_unavailable(self) -> None:
+        class Always429Client:
+            class models:
+                @staticmethod
+                def generate_content(**kwargs):
+                    raise RuntimeError("429 RESOURCE_EXHAUSTED quota exceeded")
+
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "fake_key"}, clear=False):
+            agent = PilgrimAgent(DATA_DIR, use_faq_cache=True)
+
+            # Matching Top-20 FAQ question hitting 429 during LLM step falls back to pre-approved FAQ cache
+            with patch.object(agent, "detect_intent", return_value="general_temple_info"):
+                faq_rl = agent.handle_message(
+                    "u_rl_faq",
+                    "Is there a dress code or restricted items list inside the temple?",
+                    bypass_cache=True,
+                    client_override=Always429Client(),
+                )
+            self.assertTrue(faq_rl.grounded)
+            self.assertTrue(faq_rl.cache_hit)
+            self.assertTrue(faq_rl.fallback_used)
+            self.assertEqual(faq_rl.llm_status, "rate_limit_faq_fallback")
+            self.assertIn("FAQ-16", faq_rl.tool_used)
+
+            # Non-FAQ question hitting 429 returns safe temporary-unavailable message (grounded=False)
+            non_faq_rl = agent.handle_message(
+                "u_rl_nonfaq",
+                "Are baby feeding rooms available?",
+                client_override=Always429Client(),
+            )
+            self.assertFalse(non_faq_rl.grounded)
+            self.assertTrue(non_faq_rl.fallback_used)
+            self.assertEqual(non_faq_rl.llm_status, "rate_limit_exceeded")
+            self.assertIn("temporarily unavailable", non_faq_rl.answer.lower())
+            self.assertEqual(non_faq_rl.actual_llm_requests, 1)
 
 
 @unittest.skipUnless(

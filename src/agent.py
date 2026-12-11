@@ -524,6 +524,31 @@ class PilgrimAgent:
             result = self.tool_search_temple_information(query, history, client_override=client_override)
 
         actual_reqs = int(result.get("actual_llm_requests", 0))
+
+        # Rate-limit fallback: check Top-20 FAQ cache before returning safe temporary-unavailable notice
+        if result.get("llm_status") == "rate_limit_exceeded":
+            if self.faq_cache is not None and intent not in {"emergency_assistance", "lost_and_found"}:
+                rl_cache = self.faq_cache.lookup(query)
+                if rl_cache["hit"]:
+                    self.state_store.append_turn(user_id, "user", query)
+                    self.state_store.append_turn(user_id, "assistant", rl_cache["answer"])
+                    return AgentResponse(
+                        user_id=user_id,
+                        query=query,
+                        intent=intent,
+                        tool_used=f"faq_cache_fallback ({rl_cache['faq_id']})",
+                        answer=rl_cache["answer"],
+                        cache_hit=True,
+                        llm_calls_made=float(actual_reqs),
+                        sources=[f"temple_faqs.csv ({rl_cache['faq_id']})"],
+                        grounded=True,
+                        actual_llm_requests=actual_reqs,
+                        used_external_llm=False,
+                        llm_status="rate_limit_faq_fallback",
+                        llm_error=result.get("llm_error"),
+                        fallback_used=True,
+                    )
+
         self.state_store.append_turn(user_id, "user", query)
         self.state_store.append_turn(user_id, "assistant", result["answer"])
 

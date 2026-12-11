@@ -232,7 +232,8 @@ class LLMGateway:
                     with self._lock:
                         self.provider_rate_limited_count += 1
 
-                retryable = err_code in {"rate_limit_exceeded", "network_failure"}
+                # Do not repeatedly call the LLM on HTTP 429 rate-limit; only retry transient network failures.
+                retryable = err_code == "network_failure"
                 if retryable and attempts <= self.max_retries:
                     with self._lock:
                         self.retries_performed += 1

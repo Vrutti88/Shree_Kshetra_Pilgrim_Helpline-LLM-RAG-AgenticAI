@@ -47,6 +47,14 @@ The primary learning interface remains the **six Jupyter notebooks (`notebooks/0
 ### F. Queue-Backed Webhook (`src/api.py`)
 `POST /webhook` validates payloads via Pydantic, enforces idempotency (`message_id`), enqueues messages into a local **`asyncio.PriorityQueue`** (Priority `1` for emergency, `2` for normal), and dispatches work asynchronously via worker tasks to `PilgrimAgent` without blocking the FastAPI event loop (with retries and dead-letter queue tracking).
 
+### G. Release Hygiene (Task 133.5 — `src/release_hygiene.py`, `src/api.py`)
+1. **Health Checks:** `GET /health` (liveness + active workers) and `GET /ready` (vector KB, FAQ cache, `LLMGateway`, and optional `REQUIRE_EXTERNAL_REDIS` readiness).
+2. **Versioned Prompts:** `PromptRegistry` manages immutable `v1`, `v2` (default active), and `v3` prompts with switching and `rollback()`.
+3. **Canary Releases:** `simulate_canary_release()` models a `95%/5%` traffic split and promotes or rolls back based on error-rate thresholds.
+4. **Secrets Management:** Credentials live in `.env` (gitignored, `.env.example` placeholders only), never hardcoded in frontend/logs, and redacted via `sanitize_error_message()`.
+5. **Tracing & Observability:** `RequestTracer` attaches unique `trace_id` values and captures per-stage UTC timestamps and latency in milliseconds.
+6. **Festival Change Freeze:** Festival-week policy (covered in `notebooks/05_Autoscaling_and_Deployment.ipynb`) freezes routine deployments and prompt edits, permits emergency-approved fixes only, requires pre-festival load tests/pre-warming, and defines NOC rollback gates.
+
 ---
 
 ## 3. Folder Structure
