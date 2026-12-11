@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Shree Kshetra Pilgrim Helpline — Demo Chat</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="top-header">
+      <div class="brand">
+        <div class="brand-badge" aria-hidden="true">ॐ</div>
+        <div>
+          <h1>Shree Kshetra Pilgrim Helpline</h1>
+          <p class="subtitle">AI-powered Pilgrim Assistance (Simulated WhatsApp Interface)</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <span id="statusBadge" class="status-badge offline" aria-live="polite">
+          <span class="status-dot"></span>
+          <span id="statusText">Checking...</span>
+        </span>
+        <button id="clearBtn" type="button" class="secondary-btn" title="Clear session history">Clear Chat</button>
+      </div>
+    </header>
+
+    <main class="main-layout">
+      <section class="chat-panel" aria-label="Pilgrim Chat Interface">
+        <div class="welcome-banner">
+          <p class="welcome-title">Namaste! Welcome to Shree Kshetra Pilgrim Helpline.</p>
+          <p class="welcome-sub">How can I help you today? Select a topic or ask a question below.</p>
+          <div class="suggestions" role="group" aria-label="Suggested pilgrim questions">
+            <button type="button" class="suggestion-btn" data-question="What are today's darshan timings?">
+              Darshan timings
+            </button>
+            <button type="button" class="suggestion-btn" data-question="Is accommodation available at Yatri Niwas?">
+              Accommodation information
+            </button>
+            <button type="button" class="suggestion-btn" data-question="How can I reach the temple from Railway Station and are any roads closed?">
+              Routes and road closures
+            </button>
+            <button type="button" class="suggestion-btn" data-question="Where can I report a lost item?">
+              Lost and found
+            </button>
+          </div>
+        </div>
+
+        <div id="chatMessages" class="chat-messages" aria-live="polite"></div>
+
+        <div id="loadingRow" class="loading-row hidden" aria-live="polite">
+          <span class="spinner" aria-hidden="true"></span>
+          <span>Processing via local queue &amp; PilgrimAgent...</span>
+        </div>
+
+        <div id="errorBanner" class="error-banner hidden" role="alert"></div>
+
+        <form id="chatForm" class="input-bar" novalidate>
+          <label class="emergency-toggle" title="Route message with Priority 1 emergency flag">
+            <input id="emergencyCheck" type="checkbox" />
+            <span>Emergency</span>
+          </label>
+          <input
+            id="messageInput"
+            type="text"
+            maxlength="2000"
+            placeholder="Type your pilgrim question (e.g., When is Kakad Aarti?)..."
+            autocomplete="off"
+            aria-label="Message input"
+          />
+          <button id="sendBtn" type="submit" class="send-btn">Send</button>
+        </form>
+      </section>
+
+      <aside class="info-panel" aria-label="Helpline Demo Service Guide">
+        <div class="demo-notice">
+          <strong>Academic Demo Data Notice:</strong> Information shown comes strictly from the local
+          demonstration knowledge base (`data/`) via `POST /webhook`. WhatsApp delivery is simulated locally.
+        </div>
+
+        <article class="info-card">
+          <h2>Darshan and Aarti Timings</h2>
+          <p>Normal Day &amp; Maha Utsav schedules for Kakad Aarti, General Darshan, Senior Citizen Ramp (Gate 3), and Annakshetra meals (`darshan_timings.csv`).</p>
+        </article>
+
+        <article class="info-card">
+          <h2>Accommodation</h2>
+          <p>Yatri Niwas family rooms, Bhakta Bhavan suites, and Zone C Festival Pilgrim Dormitories with check-in/ID rules (`temple_information.txt`).</p>
+        </article>
+
+        <article class="info-card">
+          <h2>Routes and Parking</h2>
+          <p>Shuttles and walking times from Railway Station, Bus Stand, NH-48, Parking Zones A/B/C, plus Main Bazaar pedestrian closures (`routes.csv`).</p>
+        </article>
+
+        <article class="info-card">
+          <h2>Lost and Found</h2>
+          <p>Help booths at Gate 1, Gate 2, and Zone C, plus simulated WhatsApp ticket registration (`LF-XXXXXX`) via the agent tool.</p>
+        </article>
+      </aside>
+    </main>
+  </div>
+
+  <script src="/static/script.js"></script>
+</body>
+</html>
